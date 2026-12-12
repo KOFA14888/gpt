@@ -152,8 +152,6 @@ img, svg { display: block; }
   min-height: var(--titlebar-h);
   padding: 0 0 0 14px;
   background: rgba(8, 8, 8, 0.42);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   -webkit-app-region: drag;
   user-select: none;
@@ -228,9 +226,7 @@ img, svg { display: block; }
   flex-direction: column;
   min-height: 0;
   padding: 16px 14px 14px 14px;
-  background: rgba(8, 8, 8, 0.34);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(10, 10, 10, 0.94);
   border-right: 1px solid rgba(255, 255, 255, 0.07);
 }
 .sidebar-top {
@@ -437,9 +433,7 @@ img, svg { display: block; }
   padding: 12px 22px;
   min-height: 62px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(8, 8, 8, 0.16);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(10, 10, 10, 0.88);
 }
 .main-top-left {
   display: flex;
@@ -630,13 +624,11 @@ img, svg { display: block; }
   gap: 8px;
   padding: 10px 16px;
   border-radius: 999px;
-  background: rgba(10,10,10,0.34);
+  background: rgba(14,14,14,0.96);
   border: 1px solid rgba(255,255,255,0.14);
   color: #e6e6e6;
   font-size: 13px;
   font-weight: 600;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   transition: all 160ms ease;
 }
 .pill-action:hover {
@@ -887,7 +879,33 @@ img, svg { display: block; }
   padding: 18px 18px 8px 18px;
 }
 .composer-input-shell {
+  position: relative;
   min-height: 64px;
+}
+.caret-trail-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+.fake-caret {
+  position: absolute;
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(255,255,255,0.92);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  will-change: transform, opacity;
+}
+.composer-input-shell.caret-ready .composer-input {
+  caret-color: #f2f2f2;
+}
+.composer-input-shell:not(.caret-ready) .fake-caret,
+.composer-input-shell:not(.caret-ready) .caret-trail-canvas {
+  display: none;
 }
 .composer-input {
   width: 100%;
@@ -1030,8 +1048,6 @@ img, svg { display: block; }
   justify-content: center;
   padding: 24px;
   background: rgba(0, 0, 0, 0.50);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 .modal-overlay.open { display: flex; }
 .modal {
@@ -1041,8 +1057,6 @@ img, svg { display: block; }
   border-radius: 20px;
   border: 1px solid rgba(255,255,255,0.13);
   background: rgba(14, 14, 14, 0.90);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
   box-shadow: 0 24px 80px rgba(0,0,0,0.55);
   animation: modalIn 220ms ease-out;
 }
@@ -1299,12 +1313,10 @@ img, svg { display: block; }
   transform: translateX(-50%) translateY(14px);
   padding: 11px 18px;
   border-radius: 11px;
-  background: rgba(20, 20, 20, 0.94);
+  background: rgba(20, 20, 20, 0.97);
   color: #f3f3f3;
   border: 1px solid rgba(255,255,255,0.14);
   box-shadow: 0 10px 30px rgba(0,0,0,0.42);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   font-size: 13px;
   font-weight: 600;
   z-index: 200;
@@ -1638,8 +1650,6 @@ input, textarea, select, .markdown-body, .reasoning-content, .code-block pre, .c
   justify-content: center;
   padding: 10vh 20px 20px 20px;
   background: rgba(0,0,0,0.42);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 .search-popup-overlay.open { display: flex; }
 .search-popup {

@@ -2413,7 +2413,7 @@
   }
 
   // --------------------------------------------------
-  // CARET TRAIL (Kitty/Neovide-like)
+  // CARET TRAIL (Kitty/Neovide-like, lightweight)
   // --------------------------------------------------
   function initCaretTrail() {
     const shell = document.getElementById('composerInputShell');
@@ -2421,8 +2421,19 @@
     const canvas = document.getElementById('caretTrailCanvas');
     const caret = document.getElementById('fakeCaret');
     if (!shell || !textarea || !canvas || !caret) return;
+    // Keep native caret visible; use canvas only for trail effect.
+    caret.style.display = 'none';
 
-    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+    // Respect reduced-motion / low-power preference.
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      canvas.style.display = 'none';
+      caret.style.display = 'none';
+      return;
+    }
+
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
     const mirror = document.createElement('div');
     mirror.style.position = 'absolute';
     mirror.style.left = '-9999px';
@@ -2442,6 +2453,8 @@
     let rafId = null;
     let lastTs = 0;
     let scheduled = false;
+    let mirrorDirty = true;
+    let lastLineHeight = 22;
 
     const trail = []; // {x,y,tx,ty,h,th,age,life,width,alpha,bigJump}
 
@@ -2451,15 +2464,16 @@
         'fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','textTransform',
         'wordSpacing','textIndent','paddingTop','paddingRight','paddingBottom','paddingLeft',
         'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth',
-        'borderTopStyle','borderRightStyle','borderBottomStyle','borderLeftStyle',
         'lineHeight','boxSizing'
       ];
       for (const p of props) mirror.style[p] = cs[p];
       mirror.style.width = cs.width;
+      lastLineHeight = parseFloat(cs.lineHeight) || 22;
+      mirrorDirty = false;
     }
 
     function measureCaret() {
-      syncMirrorStyles();
+      if (mirrorDirty) syncMirrorStyles();
       const value = textarea.value || '';
       const pos = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : value.length;
       const before = value.slice(0, pos);
@@ -2476,7 +2490,6 @@
       const markerRect = caretMarker.getBoundingClientRect();
       const taRect = textarea.getBoundingClientRect();
       const shellRect = shell.getBoundingClientRect();
-      const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 22;
 
       const x = (markerRect.left - mirrorRect.left) - textarea.scrollLeft + (taRect.left - shellRect.left);
       const y = (markerRect.top - mirrorRect.top) - textarea.scrollTop + (taRect.top - shellRect.top);
@@ -2485,12 +2498,12 @@
       return {
         x: Math.max(0, Math.min(maxX, x)),
         y: Math.max(0, Math.min(maxY, y)),
-        h: lineHeight
+        h: lastLineHeight
       };
     }
 
     function resizeCanvas() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2); // cap DPR for perf
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5); // cap DPR for perf
       const w = Math.max(1, shell.clientWidth);
       const h = Math.max(1, shell.clientHeight);
       const nextW = Math.floor(w * dpr);
@@ -2502,6 +2515,7 @@
       canvas.style.width = w + 'px';
       canvas.style.height = h + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      mirrorDirty = true;
     }
 
     function ensureRunning() {
@@ -2513,16 +2527,16 @@
 
     function updateTarget() {
       scheduled = false;
+      if (!visible) return;
       const m = measureCaret();
       target = m;
-      if (!visible) current = { ...target };
-      typingUntil = performance.now() + 450;
+      typingUntil = performance.now() + 350;
       shell.classList.add('typing');
       ensureRunning();
     }
 
     function schedule() {
-      if (scheduled) return;
+      if (!visible || scheduled) return;
       scheduled = true;
       requestAnimationFrame(updateTarget);
     }
@@ -2531,7 +2545,7 @@
       const dx = to.x - from.x;
       const dy = to.y - from.y;
       const dist = Math.sqrt(dx*dx + dy*dy);
-      if (dist < 0.6) return;
+      if (dist < 0.8) return;
 
       const bigJump = dist > 60;
       const veryBig = dist > 180;
@@ -2539,12 +2553,12 @@
         x: from.x, y: from.y, h: from.h,
         tx: to.x, ty: to.y, th: to.h,
         age: 0,
-        life: bigJump ? (veryBig ? 0.42 : 0.32) : 0.20,
-        width: bigJump ? (veryBig ? 8 : 6) : 3.5,
-        alpha: bigJump ? (veryBig ? 0.45 : 0.34) : 0.18,
+        life: bigJump ? (veryBig ? 0.34 : 0.26) : 0.16,
+        width: bigJump ? (veryBig ? 7 : 5) : 3,
+        alpha: bigJump ? (veryBig ? 0.40 : 0.30) : 0.14,
         bigJump
       });
-      if (trail.length > 18) trail.splice(0, trail.length - 18);
+      if (trail.length > 12) trail.splice(0, trail.length - 12);
     }
 
     function draw() {
@@ -2554,7 +2568,6 @@
       if (trail.length === 0) return;
 
       const core = 'rgba(255,255,255,';
-      const glowCol = 'rgba(255,255,255,';
 
       for (const seg of trail) {
         const t = seg.age / seg.life;
@@ -2581,14 +2594,6 @@
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-
-        ctx.strokeStyle = glowCol + (alpha * 0.25) + ')';
-        ctx.lineWidth = Math.max(2, seg.width + 4 * inv);
-        ctx.beginPath();
-        ctx.moveTo(tailX + 1, tailY + tailH / 2);
-        ctx.quadraticCurveTo(cx, cy, headX + 1, headY + headH / 2);
-        ctx.stroke();
-
         ctx.strokeStyle = core + (alpha * 0.9) + ')';
         ctx.lineWidth = Math.max(1.5, seg.width * inv);
         ctx.beginPath();
@@ -2597,13 +2602,12 @@
         ctx.stroke();
 
         if (seg.bigJump && t < 0.6) {
-          const ha = alpha * (0.8 - t);
+          const ha = alpha * (0.7 - t);
           ctx.fillStyle = core + ha + ')';
           ctx.beginPath();
-          ctx.ellipse(headX + 1, headY + headH / 2, Math.max(1.5, 3.5 * inv), Math.max(1.5, headH * 0.28), 0, 0, Math.PI * 2);
+          ctx.ellipse(headX + 1, headY + headH / 2, Math.max(1.5, 3 * inv), Math.max(1.5, headH * 0.26), 0, 0, Math.PI * 2);
           ctx.fill();
         }
-
         ctx.restore();
       }
     }
@@ -2642,12 +2646,7 @@
         caret.style.opacity = outOfView ? '0' : (shell.classList.contains('typing') ? '1' : '');
 
         const stretch = Math.min(10, dist * 0.08);
-        if (stretch > 0.5) {
-          const horizontalness = Math.abs(dx) / (Math.abs(dx) + Math.abs(dy) + 0.001);
-          caret.style.width = (2 + stretch * horizontalness * 0.6).toFixed(2) + 'px';
-        } else {
-          caret.style.width = '2px';
-        }
+        caret.style.width = (stretch > 0.5 ? (2 + stretch * 0.4).toFixed(2) : '2') + 'px';
 
         if (performance.now() > typingUntil) {
           shell.classList.remove('typing');
@@ -2669,6 +2668,10 @@
       } else {
         rafId = null;
         lastTs = 0;
+        // keep canvas clean when idle
+        if (!visible) {
+          ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
+        }
       }
     }
 
@@ -2676,6 +2679,7 @@
       visible = true;
       shell.classList.add('focused');
       resizeCanvas();
+      syncMirrorStyles();
       updateTarget();
       current = { ...target };
       caret.style.opacity = '1';
@@ -2684,24 +2688,30 @@
 
     function hide() {
       visible = false;
+      scheduled = false;
       shell.classList.remove('focused', 'typing');
       caret.style.opacity = '0';
-      ensureRunning();
+      trail.length = 0;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; lastTs = 0; }
+      ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
     }
 
-    textarea.addEventListener('focus', () => { show(); });
+    textarea.addEventListener('focus', show);
     textarea.addEventListener('blur', hide);
     textarea.addEventListener('input', schedule);
-    textarea.addEventListener('keydown', schedule);
-    textarea.addEventListener('keyup', schedule);
     textarea.addEventListener('click', schedule);
-    textarea.addEventListener('mouseup', schedule);
-    textarea.addEventListener('select', schedule);
-    textarea.addEventListener('scroll', schedule);
-    window.addEventListener('resize', () => { resizeCanvas(); schedule(); }, { passive: true });
+    textarea.addEventListener('scroll', schedule, { passive: true });
+    document.addEventListener('selectionchange', () => {
+      if (document.activeElement === textarea) schedule();
+    });
+    window.addEventListener('resize', () => { mirrorDirty = true; resizeCanvas(); if (visible) schedule(); }, { passive: true });
 
     if (window.ResizeObserver) {
-      const ro = new ResizeObserver(() => { resizeCanvas(); schedule(); });
+      const ro = new ResizeObserver(() => {
+        mirrorDirty = true;
+        resizeCanvas();
+        if (visible) schedule();
+      });
       ro.observe(textarea);
       ro.observe(shell);
     }
@@ -2709,9 +2719,8 @@
     resizeCanvas();
     current = { ...target };
     shell.classList.add('caret-ready');
-    draw();
 
-    window.__femboyCaretTrail = { stop() { if (rafId) cancelAnimationFrame(rafId); rafId = null; } };
+    window.__femboyCaretTrail = { stop() { hide(); } };
   }
 
   // --------------------------------------------------
@@ -3125,7 +3134,7 @@
     }, 300);
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.2 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.3 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   if (document.readyState === 'loading') {
