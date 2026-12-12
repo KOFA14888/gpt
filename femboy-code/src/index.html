@@ -54,11 +54,41 @@
               <div class="sidebar-brand-title">Femboy <span class="muted">Code</span></div>
               <div class="sidebar-brand-sub">минимальный AI-воркспейс</div>
             </div>
-            <button class="icon-btn sidebar-hide-btn" id="btnHideSidebar" title="Скрыть панель" aria-label="Скрыть панель">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M15 6 9 12l6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </button>
+            <div class="sidebar-top-actions">
+              <button class="icon-btn sidebar-icon-btn" id="btnChatSearch" title="Поиск чатов" aria-label="Поиск чатов">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M16.2 16.2 20 20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <button class="icon-btn sidebar-icon-btn" id="btnHideSidebar" title="Скрыть панель" aria-label="Скрыть панель">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M15 6 9 12l6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="project-block">
+            <div class="project-block-head">
+              <span class="section-label">Проект</span>
+              <button class="icon-btn sidebar-mini-btn" id="btnAddProject" title="Добавить проект" aria-label="Добавить проект">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+            <div class="project-select-row">
+              <select id="projectSelect" class="project-select">
+                <option value="">Все проекты</option>
+              </select>
+              <button class="icon-btn sidebar-mini-btn" id="btnEditProject" title="Настроить проект" aria-label="Настроить проект">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M19 12a7 7 0 0 0-.1-1l2-1.5-1.7-3-2.3.8a7 7 0 0 0-1.7-1L15 3h-3.5l-.2 2.3a7 7 0 0 0-1.7 1l-2.3-.8-1.7 3 2 1.5a7 7 0 0 0 0 2l-2 1.5 1.7 3 2.3-.8a7 7 0 0 0 1.7 1L11.5 19H15l.2-2.3a7 7 0 0 0 1.7-1l2.3.8 1.7-3-2-1.5c.1-.3.1-.7.1-1Z" stroke="currentColor" stroke-width="1.1"/>
+                </svg>
+              </button>
+            </div>
           </div>
 
           <button class="new-chat-btn" id="btnNewChat">
@@ -76,13 +106,6 @@
           </div>
         </div>
 
-        <div class="chat-search-wrap">
-          <svg class="chat-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.6"/>
-            <path d="M16.2 16.2 20 20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
-          <input id="chatSearch" class="chat-search-input" type="text" placeholder="Поиск чатов..." autocomplete="off" spellcheck="false" />
-        </div>
 
         <div class="chat-list" id="chatList"></div>
 
@@ -102,9 +125,16 @@
             </svg>
             <span>Сменить фон</span>
           </button>
+          <button class="side-action" id="btnTheme" title="Переключить тему">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+            <span id="themeLabel">Белая тема</span>
+          </button>
           <div class="sidebar-footnote">
             <span class="footnote-dot"></span>
-            <span>v1.2.0</span>
+            <span>v1.3.0</span>
           </div>
         </div>
       </aside>
@@ -168,8 +198,19 @@
 
         <div class="composer-wrap">
           <div class="composer">
+            <div class="attachments-row" id="attachmentsRow"></div>
             <div class="composer-input-row">
-              <textarea id="promptInput" class="composer-input" rows="1" placeholder="Напиши сообщение..."></textarea>
+              <button class="attach-btn" id="btnAttach" title="Прикрепить файл" aria-label="Прикрепить файл" type="button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <input type="file" id="fileInput" multiple accept="image/*,.txt,.md,.json,.js,.ts,.tsx,.jsx,.py,.html,.css,.csv,.xml,.yml,.yaml,.toml,.ini,.log,.diff,.patch" style="display:none" />
+              <div class="composer-input-shell" id="composerInputShell">
+                <textarea id="promptInput" class="composer-input" rows="1" placeholder="Напиши сообщение..." spellcheck="false"></textarea>
+                <canvas class="caret-trail-canvas" id="caretTrailCanvas" aria-hidden="true"></canvas>
+                <div class="fake-caret" id="fakeCaret" aria-hidden="true"></div>
+              </div>
               <button class="send-btn" id="btnSend" title="Отправить" aria-label="Отправить">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" id="sendIcon">
                   <path d="M12 19V5M7 10l5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -186,9 +227,7 @@
                 <span id="statusText">Готово</span>
               </div>
               <div class="composer-meta composer-meta-right">
-                <span id="charCount">0</span>
-                <span class="meta-sep">·</span>
-                <span>Enter — отправить</span>
+                <span id="attachHint">можно прикрепить изображения/файлы</span>
               </div>
             </div>
           </div>
@@ -225,16 +264,16 @@
             <span class="field-hint" id="providerHint">OpenAI-compatible API.</span>
           </label>
 
-          <div class="field">
+          <div class="field" id="modelField">
             <div class="field-label-row">
               <span class="field-label">Модель</span>
-              <button type="button" class="link-btn" id="btnLoadModels">Загрузить модели</button>
+              <button type="button" class="link-btn" id="btnLoadModels">Обновить список</button>
             </div>
             <select class="field-input field-select" id="settingModelSelect">
-              <option value="">— Выбрать модель —</option>
+              <option value="">— Загрузка моделей... —</option>
             </select>
             <input type="text" class="field-input" id="settingModel" placeholder="gpt-4o-mini" />
-            <span class="field-hint" id="modelHint">Можно выбрать из списка или вписать вручную.</span>
+            <span class="field-hint" id="modelHint">Выбери модель из списка.</span>
           </div>
 
           <label class="field field-span-2">
@@ -280,6 +319,64 @@
           <button class="btn-primary" id="btnSaveSettings" type="button">Сохранить</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Project modal -->
+  <div class="modal-overlay" id="projectModal">
+    <div class="modal project-modal" role="dialog" aria-modal="true" aria-label="Проект">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="projectModalTitle">Проект</div>
+          <div class="modal-subtitle">Проекты помогают группировать чаты и контекст.</div>
+        </div>
+        <button class="icon-btn modal-close" id="btnCloseProjectModal" aria-label="Закрыть">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <span class="field-label">Название</span>
+          <input type="text" class="field-input" id="projectName" placeholder="Мой проект" />
+        </div>
+        <div class="field">
+          <div class="field-label-row">
+            <span class="field-label">Путь к папке (опционально)</span>
+            <button type="button" class="link-btn" id="btnPickProjectFolder">Выбрать папку</button>
+          </div>
+          <input type="text" class="field-input" id="projectPath" placeholder="C:\Users\...\my-project" />
+          <span class="field-hint">Путь используется как контекст для ассистента. Папку можно выбрать через диалог или указать вручную.</span>
+        </div>
+        <div class="field">
+          <span class="field-label">Заметки / контекст проекта</span>
+          <textarea class="field-input field-textarea" id="projectNotes" rows="5" placeholder="Кратко: что это за проект, стек, цели, правила..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary danger-btn" id="btnDeleteProject">Удалить</button>
+        <div style="flex:1"></div>
+        <button class="btn-secondary" id="btnCancelProject">Отмена</button>
+        <button class="btn-primary" id="btnSaveProject">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search popup -->
+  <div class="search-popup-overlay" id="searchPopup">
+    <div class="search-popup" role="dialog" aria-modal="true" aria-label="Поиск чатов">
+      <div class="search-popup-head">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" class="search-popup-icon">
+          <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M16.2 16.2 20 20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <input id="searchPopupInput" class="search-popup-input" type="text" placeholder="Поиск по чатам..." autocomplete="off" spellcheck="false" />
+        <button class="icon-btn search-popup-close" id="btnCloseSearch" aria-label="Закрыть">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="search-popup-results" id="searchPopupResults"></div>
     </div>
   </div>
 

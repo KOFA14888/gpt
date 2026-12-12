@@ -331,6 +331,8 @@
   const state = {
     settings: { ...DEFAULT_SETTINGS },
     chats: [],
+    projects: [],
+    activeProjectId: '',
     activeChatId: null,
     mode: 'build', // 'build' | 'plan'
     isGenerating: false,
@@ -340,7 +342,9 @@
     activeBgIndex: 0,
     bgLayerA: true,
     sidebarCollapsed: false,
-    chatSearch: ''
+    chatSearch: '',
+    attachments: [],
+    theme: 'dark' // 'dark' | 'light'
   };
 
   // --------------------------------------------------
@@ -360,6 +364,8 @@
     chatCount: $('chatCount'),
     btnOpenSettings: $('btnOpenSettings'),
     btnCycleBg: $('btnCycleBg'),
+    btnTheme: $('btnTheme'),
+    themeLabel: $('themeLabel'),
 
     // main top
     btnToggleSidebar: $('btnToggleSidebar'),
@@ -387,6 +393,9 @@
     charCount: $('charCount'),
     statusText: $('statusText'),
     composerModeText: $('composerModeText'),
+    btnAttach: $('btnAttach'),
+    fileInput: $('fileInput'),
+    attachmentsRow: $('attachmentsRow'),
 
     // settings modal
     settingsModal: $('settingsModal'),
@@ -410,8 +419,27 @@
     tempValue: $('tempValue'),
     btnToggleKey: $('btnToggleKey'),
 
-    // sidebar extras
-    chatSearch: $('chatSearch'),
+    // search popup
+    btnChatSearch: $('btnChatSearch'),
+    searchPopup: $('searchPopup'),
+    searchPopupInput: $('searchPopupInput'),
+    searchPopupResults: $('searchPopupResults'),
+    btnCloseSearch: $('btnCloseSearch'),
+
+    // projects
+    projectSelect: $('projectSelect'),
+    btnAddProject: $('btnAddProject'),
+    btnEditProject: $('btnEditProject'),
+    projectModal: $('projectModal'),
+    projectModalTitle: $('projectModalTitle'),
+    btnCloseProjectModal: $('btnCloseProjectModal'),
+    projectName: $('projectName'),
+    projectPath: $('projectPath'),
+    projectNotes: $('projectNotes'),
+    btnDeleteProject: $('btnDeleteProject'),
+    btnCancelProject: $('btnCancelProject'),
+    btnSaveProject: $('btnSaveProject'),
+    btnPickProjectFolder: $('btnPickProjectFolder'),
 
     // misc
     toast: $('toast'),
@@ -490,7 +518,11 @@
   }
 
   function updateCharCount() {
-    dom.charCount.textContent = String(dom.promptInput.value.length);
+    if (dom.charCount) dom.charCount.textContent = String(dom.promptInput.value.length);
+    if (dom.attachHint) {
+      const n = state.attachments.length;
+      dom.attachHint.textContent = n > 0 ? `вложений: ${n}` : 'можно прикрепить изображения/файлы';
+    }
   }
 
   function autoResizeTextarea() {
@@ -528,8 +560,24 @@
         if (parsed.settings && typeof parsed.settings === 'object') {
           state.settings = normalizeSettings(parsed.settings);
         }
+        if (Array.isArray(parsed.projects)) {
+          state.projects = parsed.projects.filter(p => p && typeof p === 'object' && p.id).map(p => ({
+            id: String(p.id),
+            name: String(p.name || 'Проект'),
+            path: String(p.path || ''),
+            notes: String(p.notes || ''),
+            createdAt: p.createdAt || nowISO(),
+            updatedAt: p.updatedAt || p.createdAt || nowISO()
+          }));
+        }
+        if (typeof parsed.activeProjectId === 'string') {
+          state.activeProjectId = parsed.activeProjectId;
+        }
         if (Array.isArray(parsed.chats)) {
-          state.chats = parsed.chats.filter(c => c && typeof c === 'object' && c.id);
+          state.chats = parsed.chats.filter(c => c && typeof c === 'object' && c.id).map(c => ({
+            ...c,
+            projectId: typeof c.projectId === 'string' ? c.projectId : ''
+          }));
         }
         if (typeof parsed.activeChatId === 'string') {
           state.activeChatId = parsed.activeChatId;
@@ -543,6 +591,9 @@
         if (typeof parsed.sidebarCollapsed === 'boolean') {
           state.sidebarCollapsed = parsed.sidebarCollapsed;
         }
+        if (parsed.theme === 'light' || parsed.theme === 'dark') {
+          state.theme = parsed.theme;
+        }
       }
     } catch (e) {
       console.warn('Failed to load store:', e);
@@ -554,14 +605,40 @@
       const payload = {
         settings: state.settings,
         chats: state.chats,
+        projects: state.projects,
+        activeProjectId: state.activeProjectId,
         activeChatId: state.activeChatId,
         mode: state.mode,
         activeBgIndex: state.activeBgIndex,
-        sidebarCollapsed: state.sidebarCollapsed
+        sidebarCollapsed: state.sidebarCollapsed,
+        theme: state.theme
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (e) {
       console.warn('Failed to save store:', e);
+      // If quota exceeded because of image attachments, retry without image data urls
+      try {
+        const safeChats = (state.chats || []).map(c => ({
+          ...c,
+          messages: (c.messages || []).map(m => ({
+            ...m,
+            attachments: Array.isArray(m.attachments) ? m.attachments.map(a => ({ kind: a.kind, name: a.name })) : m.attachments
+          }))
+        }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          settings: state.settings,
+          chats: safeChats,
+          projects: state.projects,
+          activeProjectId: state.activeProjectId,
+          activeChatId: state.activeChatId,
+          mode: state.mode,
+          activeBgIndex: state.activeBgIndex,
+          sidebarCollapsed: state.sidebarCollapsed,
+          theme: state.theme
+        }));
+      } catch (e2) {
+        console.warn('Failed to save store (fallback):', e2);
+      }
     }
   }
 
@@ -747,11 +824,15 @@
       return tb - ta;
     });
 
-    const filtered = q
-      ? sorted.filter(c => String(c.title || '').toLowerCase().includes(q))
+    const projectFiltered = state.activeProjectId
+      ? sorted.filter(c => (c.projectId || '') === state.activeProjectId)
       : sorted;
 
-    dom.chatCount.textContent = String(sorted.length);
+    const filtered = q
+      ? projectFiltered.filter(c => String(c.title || '').toLowerCase().includes(q))
+      : projectFiltered;
+
+    dom.chatCount.textContent = String(projectFiltered.length);
 
     if (filtered.length === 0) {
       const empty = document.createElement('div');
@@ -823,9 +904,9 @@
     }
 
     dom.chatTitle.textContent = chat.title || 'Новый чат';
-    dom.chatSubtitle.textContent = state.mode === 'plan'
-      ? 'Plan mode'
-      : 'Build mode';
+    const project = getActiveProject();
+    const modeLabel = state.mode === 'plan' ? 'Plan mode' : 'Build mode';
+    dom.chatSubtitle.textContent = project ? `${modeLabel} · ${project.name}` : modeLabel;
 
     if (chat.messages.length === 0) {
       dom.welcomeScreen.classList.remove('hidden');
@@ -913,12 +994,24 @@
 
     if (msg.pending && !msg.content && !msg.reasoning) {
       bubble.innerHTML = `
-        <div class="typing-indicator" aria-label="Печатает">
-          <span></span><span></span><span></span>
+        <div class="typing-indicator" data-fun="1" aria-label="Печатает">
+          <div class="typing-ascii">(づ｡◕‿‿◕｡)づ</div>
+          <div class="typing-phrase">kissing boys...</div>
         </div>
       `;
     } else if (msg.role === 'user') {
-      bubble.innerHTML = `<div class="markdown-body">${escapeHtml(msg.content || '').replace(/\n/g, '<br />')}</div>`;
+      const text = typeof msg.displayContent === 'string' ? msg.displayContent : (typeof msg.content === 'string' ? msg.content : '[сообщение]');
+      let html = `<div class="markdown-body">${escapeHtml(text).replace(/\n/g, '<br />')}</div>`;
+      const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
+      const imgs = atts.filter(a => a && a.kind === 'image' && a.dataUrl);
+      if (imgs.length > 0) {
+        html += '<div class="msg-attachments">' + imgs.map(a => `<img class="msg-attachment-image" src="${a.dataUrl}" alt="${escapeHtml(a.name || 'image')}" />`).join('') + '</div>';
+      }
+      const files = atts.filter(a => a && a.kind === 'text');
+      if (files.length > 0) {
+        html += '<div class="msg-file-badges">' + files.map(a => `<span class="msg-file-badge">📎 ${escapeHtml(a.name || 'file')}</span>`).join('') + '</div>';
+      }
+      bubble.innerHTML = html;
     } else {
       let reasoning = msg.reasoning || '';
       let visible = msg.content || '';
@@ -974,8 +1067,9 @@
 
     if (pending && !visible && !reason) {
       bubble.innerHTML = `
-        <div class="typing-indicator" aria-label="Печатает">
-          <span></span><span></span><span></span>
+        <div class="typing-indicator" data-fun="1" aria-label="Печатает">
+          <div class="typing-ascii">(づ｡◕‿‿◕｡)づ</div>
+          <div class="typing-phrase">kissing boys...</div>
         </div>
       `;
       return;
@@ -996,6 +1090,7 @@
     const chat = {
       id: uid(),
       title: 'Новый чат',
+      projectId: state.activeProjectId || '',
       createdAt: nowISO(),
       updatedAt: nowISO(),
       messages: []
@@ -1069,9 +1164,12 @@
   function updateChatTitleFromFirstMessage(chat) {
     if (!chat) return;
     if (chat.title && chat.title !== 'Новый чат') return;
-    const firstUser = chat.messages.find(m => m.role === 'user' && m.content);
+    const firstUser = chat.messages.find(m => m.role === 'user' && (m.content || m.displayContent));
     if (firstUser) {
-      chat.title = truncate(firstUser.content, 42) || 'Новый чат';
+      const basis = typeof firstUser.displayContent === 'string' && firstUser.displayContent.trim()
+        ? firstUser.displayContent
+        : (typeof firstUser.content === 'string' ? firstUser.content : 'Изображение');
+      chat.title = truncate(basis, 42) || 'Новый чат';
     }
   }
 
@@ -1140,6 +1238,25 @@
     dom.settingApiKey.placeholder = p.placeholder || 'API key';
   }
 
+  function setModelFieldMode(providerId) {
+    const isCustom = providerId === 'custom';
+    const modelField = document.getElementById('modelField');
+    if (modelField) modelField.classList.toggle('custom-provider', isCustom);
+    dom.settingModel.style.display = isCustom ? '' : 'none';
+    dom.settingModelSelect.style.display = isCustom ? 'none' : '';
+    dom.btnLoadModels.style.display = '';
+    if (isCustom) {
+      dom.modelHint.textContent = 'Для кастомного провайдера укажи модель вручную.';
+      dom.settingModel.placeholder = 'model-name';
+    } else {
+      dom.modelHint.textContent = 'Модели загружаются через API провайдера...';
+      // show loading placeholder while fetch happens
+      if (dom.settingModelSelect.options.length <= 1) {
+        dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей... —</option>';
+      }
+    }
+  }
+
   function selectProvider(providerId, { applyPreset = false, keepModel = false } = {}) {
     const provider = getProviderById(providerId);
     dom.settingProvider.value = provider.id;
@@ -1150,6 +1267,7 @@
 
     setModelSuggestions(provider.id);
     updateProviderHint(provider.id);
+    setModelFieldMode(provider.id);
 
     if (applyPreset) {
       if (provider.baseUrl) dom.settingBaseUrl.value = provider.baseUrl;
@@ -1171,6 +1289,15 @@
 
     // Sync select to current model value
     syncModelSelectToInput();
+
+    // Auto-load models for non-custom providers (from API)
+    if (provider.id !== 'custom' && applyPreset) {
+      dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей из API... —</option>';
+      loadModelsFromProvider({ silent: true, fallbackToPresets: true });
+    } else if (provider.id !== 'custom') {
+      // even when not applying preset (e.g. opening settings), try API
+      // but keep existing options visible until loaded
+    }
   }
 
   function syncModelSelectToInput() {
@@ -1211,6 +1338,11 @@
     syncModelSelectToInput();
 
     dom.settingsModal.classList.add('open');
+
+    // Auto-load models for non-custom providers when opening settings
+    if (providerId !== 'custom') {
+      loadModelsFromProvider({ silent: true });
+    }
   }
 
   function closeSettings() {
@@ -1265,14 +1397,18 @@
     updateWelcomeNote();
   }
 
-  async function loadModelsFromProvider() {
+  async function loadModelsFromProvider({ silent = false, fallbackToPresets = false } = {}) {
     const providerId = dom.settingProvider.value || 'custom';
     const provider = getProviderById(providerId);
     const baseUrl = dom.settingBaseUrl.value.trim().replace(/\/+$/, '') || provider.baseUrl;
     const apiKey = dom.settingApiKey.value.trim();
 
     if (!baseUrl) {
-      showToast('Сначала укажи Base URL');
+      if (fallbackToPresets) { setModelSuggestions(provider.id); syncModelSelectToInput(); }
+      if (!silent) showToast('Сначала укажи Base URL');
+      dom.modelHint.textContent = provider.id === 'custom'
+        ? 'Для кастомного провайдера укажи модель вручную.'
+        : 'Укажи Base URL, чтобы загрузить модели через API.';
       return;
     }
 
@@ -1280,7 +1416,7 @@
     const original = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Загружаю...';
-    dom.modelHint.textContent = 'Загружаю список моделей...';
+    if (!silent) dom.modelHint.textContent = 'Загружаю список моделей...';
 
     try {
       if (!window.femboy || !window.femboy.models || typeof window.femboy.models.list !== 'function') {
@@ -1295,14 +1431,19 @@
 
       const models = Array.isArray(result?.models) ? result.models : [];
       if (models.length === 0) {
-        showToast('Модели не найдены');
-        dom.modelHint.textContent = 'Провайдер не вернул список моделей. Можно вписать модель вручную.';
+        if (fallbackToPresets) { setModelSuggestions(provider.id); syncModelSelectToInput(); }
+        if (!silent) {
+          showToast('Модели не найдены');
+          dom.modelHint.textContent = 'Провайдер не вернул список моделей. Можно вписать модель вручную.';
+        } else {
+          dom.modelHint.textContent = provider.id === 'custom'
+            ? 'Впиши модель вручную или загрузи список.'
+            : 'API не вернул список моделей — показан базовый список. Нажми «Обновить список» после проверки ключа/URL.';
+        }
         return;
       }
 
-      // Merge with known models and repopulate
-      const merged = [...new Set([...(provider.models || []), ...models])];
-      // Rebuild select with merged list
+      const merged = [...new Set([...(provider.models || []), ...models])].sort((a,b) => a.localeCompare(b));
       dom.settingModelSelect.innerHTML = '';
       const placeholder = document.createElement('option');
       placeholder.value = '';
@@ -1315,13 +1456,21 @@
         dom.settingModelSelect.appendChild(opt);
       }
       syncModelSelectToInput();
-      dom.modelHint.textContent = `Загружено моделей: ${models.length}. Всего в списке: ${merged.length}.`;
-      showToast(`Загружено моделей: ${models.length}`);
+      dom.modelHint.textContent = `Моделей в списке: ${merged.length} (загружено с API: ${models.length}).`;
+      if (!silent) showToast(`Загружено моделей: ${models.length}`);
     } catch (err) {
       console.error('Failed to load models:', err);
       const msg = (err && err.message) ? err.message : String(err);
-      dom.modelHint.textContent = `Не удалось загрузить модели: ${msg}`;
-      showToast('Не удалось загрузить модели');
+      if (!silent) {
+        dom.modelHint.textContent = `Не удалось загрузить модели: ${msg}`;
+        showToast('Не удалось загрузить модели');
+      } else {
+        dom.modelHint.textContent = provider.id === 'custom'
+          ? 'Для кастомного провайдера укажи модель вручную.'
+          : 'Автозагрузка моделей через API не удалась (нужен ключ/доступ). Показан базовый список — можно нажать «Обновить список».';
+        setModelSuggestions(provider.id);
+        syncModelSelectToInput();
+      }
     } finally {
       btn.disabled = false;
       btn.textContent = original;
@@ -1329,8 +1478,205 @@
   }
 
   // --------------------------------------------------
+  // ATTACHMENTS
+  // --------------------------------------------------
+  function isImageFile(file) {
+    return file && typeof file.type === 'string' && file.type.startsWith('image/');
+  }
+
+  function readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readFileAsText(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+      reader.readAsText(file);
+    });
+  }
+
+  function extFromName(name) {
+    const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return m ? m[1] : '';
+  }
+
+  async function onFilesSelected(e) {
+    const files = Array.from((e.target && e.target.files) || e.files || []);
+    if (e.target) e.target.value = '';
+    if (dom.fileInput) dom.fileInput.value = '';
+    if (files.length === 0) return;
+
+    for (const file of files) {
+      try {
+        if (isImageFile(file)) {
+          const dataUrl = await readFileAsDataURL(file);
+          // Downscale large images to keep payload sane
+          const optimized = await shrinkImageDataUrl(dataUrl, 1600, 0.85);
+          state.attachments.push({
+            id: crypto.randomUUID ? crypto.randomUUID() : ('att_' + Date.now() + '_' + Math.random().toString(16).slice(2)),
+            kind: 'image',
+            name: file.name || 'image',
+            mime: file.type || 'image/png',
+            dataUrl: optimized,
+            size: file.size || 0
+          });
+        } else {
+          // text-like files
+          const maxChars = 120000;
+          let text = await readFileAsText(file);
+          let truncated = false;
+          if (text.length > maxChars) {
+            text = text.slice(0, maxChars) + '\n\n[...файл обрезан для отправки...]';
+            truncated = true;
+          }
+          state.attachments.push({
+            id: crypto.randomUUID ? crypto.randomUUID() : ('att_' + Date.now() + '_' + Math.random().toString(16).slice(2)),
+            kind: 'text',
+            name: file.name || 'file.txt',
+            mime: file.type || 'text/plain',
+            text,
+            truncated,
+            size: file.size || 0
+          });
+        }
+      } catch (err) {
+        console.error('Failed to attach file:', err);
+        showToast('Не удалось прикрепить файл: ' + (file.name || ''));
+      }
+    }
+    renderAttachments();
+    updateCharCount();
+  }
+
+  function shrinkImageDataUrl(dataUrl, maxDim = 1600, quality = 0.85) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        const scale = Math.min(1, maxDim / Math.max(width, height));
+        if (scale >= 1 && String(dataUrl).length < 1_500_000) {
+          resolve(dataUrl);
+          return;
+        }
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0,0,width,height);
+        ctx.drawImage(img, 0, 0, width, height);
+        // Use jpeg for big photos to reduce payload; keep png for small/transparent-ish cases
+        const isPng = String(dataUrl).startsWith('data:image/png');
+        const out = (isPng && scale === 1)
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', quality);
+        resolve(out);
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  function removeAttachment(id) {
+    state.attachments = state.attachments.filter(a => a.id !== id);
+    renderAttachments();
+    updateCharCount();
+  }
+
+  function renderAttachments() {
+    const row = dom.attachmentsRow;
+    if (!row) return;
+    row.innerHTML = '';
+    row.classList.toggle('has-files', state.attachments.length > 0);
+    for (const att of state.attachments) {
+      const chip = document.createElement('div');
+      chip.className = 'attachment-chip';
+      if (att.kind === 'image' && att.dataUrl) {
+        const img = document.createElement('img');
+        img.className = 'attachment-chip-preview';
+        img.src = att.dataUrl;
+        img.alt = att.name || 'image';
+        chip.appendChild(img);
+      } else {
+        const icon = document.createElement('span');
+        icon.style.color = '#bdbdbd';
+        icon.textContent = '📎';
+        chip.appendChild(icon);
+      }
+      const name = document.createElement('span');
+      name.className = 'attachment-chip-name';
+      name.textContent = att.name || 'вложение';
+      chip.appendChild(name);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'attachment-chip-remove';
+      remove.title = 'Убрать';
+      remove.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+      remove.addEventListener('click', () => removeAttachment(att.id));
+      chip.appendChild(remove);
+
+      row.appendChild(chip);
+    }
+  }
+
+  function buildUserMessageContent(text, attachments) {
+    const hasImages = attachments.some(a => a.kind === 'image');
+    const textParts = [];
+    const trimmed = String(text || '').trim();
+    if (trimmed) textParts.push(trimmed);
+
+    // Include text file contents inline
+    const textFiles = attachments.filter(a => a.kind === 'text');
+    for (const f of textFiles) {
+      const fence = extFromName(f.name) || '';
+      textParts.push(`\n\n[Вложенный файл: ${f.name}]\n\`\`\`${fence}\n${f.text || ''}\n\`\`\``);
+    }
+
+    const finalText = textParts.join('\n').trim() || (hasImages ? 'Что на изображении?' : '');
+
+    if (!hasImages) {
+      return { content: finalText, displayContent: finalText, attachmentsMeta: attachments.map(a => ({ kind: a.kind, name: a.name })) };
+    }
+
+    // OpenAI-style multimodal content; main.js converts for Anthropic.
+    const parts = [{ type: 'text', text: finalText }];
+    for (const img of attachments.filter(a => a.kind === 'image')) {
+      parts.push({
+        type: 'image_url',
+        image_url: { url: img.dataUrl }
+      });
+    }
+    return { content: parts, displayContent: finalText, attachmentsMeta: attachments.map(a => ({ kind: a.kind, name: a.name, dataUrl: a.kind === 'image' ? a.dataUrl : undefined })) };
+  }
+
+  // --------------------------------------------------
   // MESSAGING / API
   // --------------------------------------------------
+  function getActiveProject() {
+    if (!state.activeProjectId) return null;
+    return (state.projects || []).find(p => p.id === state.activeProjectId) || null;
+  }
+
+  function buildProjectContext() {
+    const p = getActiveProject();
+    if (!p) return '';
+    const lines = [];
+    lines.push(`Текущий проект: ${p.name || 'Без названия'}`);
+    if (p.path) lines.push(`Путь: ${p.path}`);
+    if (p.notes) lines.push(`Заметки проекта: ${p.notes}`);
+    return lines.join('\n');
+  }
+
   function buildMessagesForAPI(chat) {
     const msgs = [];
 
@@ -1338,8 +1684,9 @@
     const modeNote = state.mode === 'plan'
       ? 'Режим: PLAN. Сначала анализируй, уточняй детали, предлагай план. Не вноси большие изменения в код без запроса — сначала план.'
       : 'Режим: BUILD. Давай конкретные решения, рабочий код и понятные шаги.';
+    const projectCtx = buildProjectContext();
 
-    const finalSystem = [systemPrompt, modeNote].filter(Boolean).join('\n\n');
+    const finalSystem = [systemPrompt, modeNote, projectCtx].filter(Boolean).join('\n\n');
     if (finalSystem) {
       msgs.push({ role: 'system', content: finalSystem });
     }
@@ -1347,7 +1694,13 @@
     for (const m of chat.messages) {
       if (m.role !== 'user' && m.role !== 'assistant') continue;
       if (m.role === 'assistant' && m.pending && !m.content) continue;
-      msgs.push({ role: m.role, content: m.content || '' });
+      // content can be string or multimodal array (for images)
+      const content = m.content;
+      if (Array.isArray(content)) {
+        msgs.push({ role: m.role, content });
+      } else {
+        msgs.push({ role: m.role, content: content || '' });
+      }
     }
 
     return msgs;
@@ -1381,14 +1734,18 @@
     }
 
     const text = dom.promptInput.value.trim();
-    if (!text) return;
+    const attachments = [...state.attachments];
+    if (!text && attachments.length === 0) return;
 
     const chat = ensureActiveChat();
 
+    const built = buildUserMessageContent(text, attachments);
     const userMsg = {
       id: uid(),
       role: 'user',
-      content: text,
+      content: built.content,           // may be string or multimodal array
+      displayContent: built.displayContent,
+      attachments: built.attachmentsMeta,
       createdAt: nowISO()
     };
     chat.messages.push(userMsg);
@@ -1396,6 +1753,8 @@
     updateChatTitleFromFirstMessage(chat);
 
     dom.promptInput.value = '';
+    state.attachments = [];
+    renderAttachments();
     updateCharCount();
     autoResizeTextarea();
 
@@ -1538,6 +1897,56 @@
     }
   }
 
+  const FUN_STATUSES = [
+    'kissing boys...',
+    'doing some work for you...',
+    'vibecoding...',
+    'la la la la la~',
+    'thinking cute thoughts...',
+    'making magic...',
+    'boykissing in progress...',
+    'cooking code...',
+    'uwu compiling vibes...',
+    'summoning braincells...'
+  ];
+
+  const ASCII_FRAMES = [
+    '(づ｡◕‿‿◕｡)づ',
+    '(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧',
+    '(｡･ω･｡)ﾉ♡',
+    '(*^‿^*)',
+    '(✿◠‿◠)',
+    '(=^･ω･^=)',
+    '(っ˘ω˘ς )'
+  ];
+
+  let _statusTimer = null;
+  let _statusFrame = 0;
+
+  function startFunStatus() {
+    stopFunStatus();
+    const pick = () => {
+      const phrase = FUN_STATUSES[Math.floor(Math.random() * FUN_STATUSES.length)];
+      const art = ASCII_FRAMES[_statusFrame % ASCII_FRAMES.length];
+      _statusFrame++;
+      setStatus(`${art}  ${phrase}`);
+      // also update typing indicator text if present
+      const typing = document.querySelector('.typing-indicator[data-fun="1"] .typing-ascii');
+      if (typing) typing.textContent = art;
+      const typingText = document.querySelector('.typing-indicator[data-fun="1"] .typing-phrase');
+      if (typingText) typingText.textContent = phrase;
+    };
+    pick();
+    _statusTimer = setInterval(pick, 1400);
+  }
+
+  function stopFunStatus() {
+    if (_statusTimer) {
+      clearInterval(_statusTimer);
+      _statusTimer = null;
+    }
+  }
+
   function syncGeneratingUI() {
     const generating = state.isGenerating;
     dom.sendIcon.style.display = generating ? 'none' : '';
@@ -1545,7 +1954,12 @@
     dom.btnSend.classList.toggle('stop-mode', generating);
     dom.btnSend.title = generating ? 'Остановить' : 'Отправить';
     dom.promptInput.disabled = generating;
-    setStatus(generating ? 'Генерирую...' : 'Готово');
+    if (generating) {
+      startFunStatus();
+    } else {
+      stopFunStatus();
+      setStatus('Готово');
+    }
   }
   // BACKGROUNDS
   // --------------------------------------------------
@@ -1704,6 +2118,504 @@
   }
 
   // --------------------------------------------------
+  // PROJECTS
+  // --------------------------------------------------
+  function renderProjectSelect() {
+    if (!dom.projectSelect) return;
+    const current = state.activeProjectId || '';
+    dom.projectSelect.innerHTML = '<option value="">Все проекты</option>';
+    for (const p of (state.projects || [])) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name || 'Проект';
+      dom.projectSelect.appendChild(opt);
+    }
+    dom.projectSelect.value = (state.projects || []).some(p => p.id === current) ? current : '';
+    if (!dom.projectSelect.value) state.activeProjectId = '';
+  }
+
+  function openProjectModal(projectId = null) {
+    const p = projectId ? (state.projects || []).find(x => x.id === projectId) : null;
+    dom.projectModal.dataset.editingId = p ? p.id : '';
+    dom.projectModalTitle.textContent = p ? 'Настройки проекта' : 'Новый проект';
+    dom.projectName.value = p ? (p.name || '') : '';
+    dom.projectPath.value = p ? (p.path || '') : '';
+    dom.projectNotes.value = p ? (p.notes || '') : '';
+    dom.btnDeleteProject.style.display = p ? '' : 'none';
+    dom.projectModal.classList.add('open');
+    setTimeout(() => dom.projectName.focus(), 30);
+  }
+
+  function closeProjectModal() {
+    dom.projectModal.classList.remove('open');
+    dom.projectModal.dataset.editingId = '';
+  }
+
+  function saveProjectFromModal() {
+    const editingId = dom.projectModal.dataset.editingId || '';
+    const name = dom.projectName.value.trim() || 'Проект';
+    const path = dom.projectPath.value.trim();
+    const notes = dom.projectNotes.value.trim();
+
+    if (editingId) {
+      const p = (state.projects || []).find(x => x.id === editingId);
+      if (p) {
+        p.name = name;
+        p.path = path;
+        p.notes = notes;
+        p.updatedAt = nowISO();
+      }
+    } else {
+      const p = {
+        id: uid(),
+        name,
+        path,
+        notes,
+        createdAt: nowISO(),
+        updatedAt: nowISO()
+      };
+      state.projects.push(p);
+      state.activeProjectId = p.id;
+    }
+
+    saveStore();
+    renderProjectSelect();
+    renderChatList();
+    closeProjectModal();
+    showToast('Проект сохранён');
+  }
+
+  function deleteProjectById(projectId) {
+    const idx = (state.projects || []).findIndex(p => p.id === projectId);
+    if (idx === -1) return;
+    const name = state.projects[idx].name || 'Проект';
+    if (!confirm(`Удалить проект "${name}"? Чаты останутся, но отвяжутся от проекта.`)) return;
+    state.projects.splice(idx, 1);
+    for (const c of state.chats) {
+      if (c.projectId === projectId) c.projectId = '';
+    }
+    if (state.activeProjectId === projectId) state.activeProjectId = '';
+    saveStore();
+    renderProjectSelect();
+    renderChatList();
+    closeProjectModal();
+    showToast('Проект удалён');
+  }
+
+  function setActiveProject(projectId) {
+    state.activeProjectId = projectId || '';
+    saveStore();
+    renderProjectSelect();
+    renderChatList();
+    // If active chat is outside selected project, switch to latest in project
+    if (state.activeProjectId) {
+      const active = getActiveChat();
+      if (!active || (active.projectId || '') !== state.activeProjectId) {
+        const next = state.chats
+          .filter(c => (c.projectId || '') === state.activeProjectId)
+          .sort((a,b) => new Date(b.updatedAt||b.createdAt||0) - new Date(a.updatedAt||a.createdAt||0))[0];
+        if (next) {
+          state.activeChatId = next.id;
+          saveStore();
+          renderChatList();
+          renderActiveChat();
+        }
+      }
+    }
+  }
+
+  // --------------------------------------------------
+  // SEARCH POPUP
+  // --------------------------------------------------
+  function openSearchPopup() {
+    if (!dom.searchPopup) return;
+    dom.searchPopup.classList.add('open');
+    dom.searchPopupInput.value = '';
+    renderSearchResults('');
+    setTimeout(() => dom.searchPopupInput.focus(), 30);
+  }
+
+  function closeSearchPopup() {
+    if (!dom.searchPopup) return;
+    dom.searchPopup.classList.remove('open');
+  }
+
+  function renderSearchResults(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const sorted = [...state.chats].sort((a, b) => {
+      const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
+      return tb - ta;
+    });
+    const filtered = q ? sorted.filter(c => String(c.title || '').toLowerCase().includes(q)) : sorted;
+
+    dom.searchPopupResults.innerHTML = '';
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'search-empty';
+      empty.textContent = q ? 'Ничего не найдено.' : 'Пока нет чатов.';
+      dom.searchPopupResults.appendChild(empty);
+      return;
+    }
+
+    for (const chat of filtered.slice(0, 80)) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'search-result-item';
+      item.innerHTML = `
+        <span class="search-result-title"></span>
+        <span class="search-result-meta"></span>
+      `;
+      item.querySelector('.search-result-title').textContent = chat.title || 'Новый чат';
+      item.querySelector('.search-result-meta').textContent = formatTime(chat.updatedAt || chat.createdAt);
+      item.addEventListener('click', () => {
+        openChat(chat.id);
+        closeSearchPopup();
+      });
+      dom.searchPopupResults.appendChild(item);
+    }
+  }
+
+  // --------------------------------------------------
+  // CARET TRAIL (Kitty/Neovide-like)
+  // --------------------------------------------------
+  function initCaretTrail() {
+    const shell = document.getElementById('composerInputShell');
+    const textarea = dom.promptInput;
+    const canvas = document.getElementById('caretTrailCanvas');
+    const caret = document.getElementById('fakeCaret');
+    if (!shell || !textarea || !canvas || !caret) return;
+
+    const ctx = canvas.getContext('2d');
+    const mirror = document.createElement('div');
+    mirror.className = 'caret-mirror';
+    // Mirror must match textarea typography/layout exactly
+    mirror.style.position = 'absolute';
+    mirror.style.left = '-9999px';
+    mirror.style.top = '0';
+    mirror.style.visibility = 'hidden';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordWrap = 'break-word';
+    mirror.style.overflowWrap = 'break-word';
+    mirror.style.pointerEvents = 'none';
+    mirror.style.boxSizing = 'border-box';
+    document.body.appendChild(mirror);
+
+    let target = { x: 0, y: 0, h: 22 };
+    let current = { x: 0, y: 0, h: 22 };
+    let prevTarget = { x: 0, y: 0, h: 22 };
+    let visible = false;
+    let typingUntil = 0;
+    let rafId = null;
+    let lastTs = 0;
+
+    // Trail particles/segments
+    const trail = []; // {x,y,tx,ty,h,th,alpha,width,glow,life,maxLife}
+    let lastEmit = 0;
+
+    function syncMirrorStyles() {
+      const cs = getComputedStyle(textarea);
+      const props = [
+        'fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','textTransform',
+        'wordSpacing','textIndent','paddingTop','paddingRight','paddingBottom','paddingLeft',
+        'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth',
+        'borderTopStyle','borderRightStyle','borderBottomStyle','borderLeftStyle',
+        'lineHeight','boxSizing'
+      ];
+      for (const p of props) mirror.style[p] = cs[p];
+      // Use actual textarea width; border-box sizing is copied so this matches layout.
+      mirror.style.width = cs.width;
+    }
+
+    function measureCaret() {
+      syncMirrorStyles();
+      const value = textarea.value || '';
+      const pos = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : value.length;
+
+      const before = value.slice(0, pos);
+      const after = value.slice(pos) || '.';
+
+      // Use a marker span for caret position
+      mirror.textContent = '';
+      const beforeNode = document.createTextNode(before);
+      const marker = document.createElement('span');
+      marker.textContent = after.charAt(0) === '\n' ? '\n' : after.charAt(0);
+      // We want position at start of marker (i.e. end of before)
+      // Better: place a zero-width marker between before and after
+      mirror.textContent = '';
+      mirror.appendChild(document.createTextNode(before));
+      const caretMarker = document.createElement('span');
+      caretMarker.textContent = '\u200b';
+      mirror.appendChild(caretMarker);
+      // trailing content not necessary for position; but needed for line wrapping consistency
+      const rest = document.createTextNode(after);
+      mirror.appendChild(rest);
+
+      const mirrorRect = mirror.getBoundingClientRect();
+      const markerRect = caretMarker.getBoundingClientRect();
+      const taRect = textarea.getBoundingClientRect();
+      const shellRect = shell.getBoundingClientRect();
+
+      const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 22;
+      const x = (markerRect.left - mirrorRect.left) - textarea.scrollLeft + (taRect.left - shellRect.left);
+      const y = (markerRect.top - mirrorRect.top) - textarea.scrollTop + (taRect.top - shellRect.top);
+
+      // Clamp inside shell
+      const maxX = shell.clientWidth - 4;
+      const maxY = shell.clientHeight - 2;
+      return {
+        x: Math.max(0, Math.min(maxX, x)),
+        y: Math.max(0, Math.min(maxY, y)),
+        h: lineHeight
+      };
+    }
+
+    function updateTarget() {
+      const m = measureCaret();
+      prevTarget = { ...target };
+      target = m;
+      // If first time / big teleport after hidden, snap
+      if (!visible || (Math.abs(current.x - target.x) > 2000)) {
+        current = { ...target };
+      }
+      typingUntil = performance.now() + 450;
+      shell.classList.add('typing');
+    }
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(1, shell.clientWidth);
+      const h = Math.max(1, shell.clientHeight);
+      const nextW = Math.floor(w * dpr);
+      const nextH = Math.floor(h * dpr);
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+      }
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function emitTrail(from, to, dt) {
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 0.5) return;
+
+      // Big jump => brighter, longer-lived comet ribbon
+      const bigJump = dist > 60;
+      const veryBig = dist > 180;
+      const life = bigJump ? (veryBig ? 0.55 : 0.42) : 0.26;
+      const width = bigJump ? (veryBig ? 10 : 7) : 4;
+      const alpha = bigJump ? (veryBig ? 0.55 : 0.42) : 0.22;
+      const glow = bigJump ? (veryBig ? 22 : 14) : 8;
+
+      trail.push({
+        x: from.x, y: from.y, h: from.h,
+        tx: to.x, ty: to.y, th: to.h,
+        age: 0,
+        life,
+        width,
+        alpha,
+        glow,
+        bigJump
+      });
+
+      // Limit trail size
+      if (trail.length > 28) trail.splice(0, trail.length - 28);
+    }
+
+    function draw() {
+      resizeCanvas();
+      const w = shell.clientWidth;
+      const h = shell.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      if (trail.length === 0) return;
+
+      for (const seg of trail) {
+        const t = seg.age / seg.life;
+        const ease = 1 - Math.pow(1 - t, 2);
+        const inv = 1 - t;
+        const alpha = seg.alpha * inv;
+
+        // Ribbon from old to current interpolated point (elastic tail)
+        const headX = seg.x + (seg.tx - seg.x) * Math.min(1, ease * 1.15);
+        const headY = seg.y + (seg.ty - seg.y) * Math.min(1, ease * 1.15);
+        const tailX = seg.x + (seg.tx - seg.x) * Math.max(0, ease - 0.18);
+        const tailY = seg.y + (seg.ty - seg.y) * Math.max(0, ease - 0.18);
+        const headH = seg.h + (seg.th - seg.h) * Math.min(1, ease * 1.1);
+        const tailH = seg.h + (seg.th - seg.h) * Math.max(0, ease - 0.18);
+
+        const dx = headX - tailX;
+        const dy = headY - tailY;
+        const len = Math.sqrt(dx*dx + dy*dy);
+        if (len < 0.3) continue;
+
+        // Draw a soft glowing ribbon as a thick line with round caps
+        const isLight = document.body.classList.contains('theme-light');
+        const core = isLight ? 'rgba(20,20,20,' : 'rgba(255,255,255,';
+        const glowCol = isLight ? 'rgba(0,0,0,' : 'rgba(255,255,255,';
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Outer glow
+        ctx.strokeStyle = glowCol + (alpha * 0.35) + ')';
+        ctx.lineWidth = seg.width + 6 * inv;
+        ctx.shadowColor = glowCol + (alpha * 0.7) + ')';
+        ctx.shadowBlur = seg.glow * inv;
+        ctx.beginPath();
+        ctx.moveTo(tailX + 1, tailY + tailH / 2);
+        // Slight curve for elasticity
+        const cx = (tailX + headX) / 2 + (dy * 0.04);
+        const cy = (tailY + headY) / 2 - (dx * 0.02) + ((tailH + headH) / 4);
+        ctx.quadraticCurveTo(cx, cy, headX + 1, headY + headH / 2);
+        ctx.stroke();
+
+        // Core ribbon
+        ctx.shadowBlur = seg.glow * 0.5 * inv;
+        ctx.strokeStyle = core + (alpha * 0.85) + ')';
+        ctx.lineWidth = Math.max(1.5, seg.width * inv);
+        ctx.beginPath();
+        ctx.moveTo(tailX + 1, tailY + tailH / 2);
+        ctx.quadraticCurveTo(cx, cy, headX + 1, headY + headH / 2);
+        ctx.stroke();
+
+        // Comet head sparkle on big jumps
+        if (seg.bigJump && t < 0.7) {
+          const ha = alpha * (0.9 - t);
+          ctx.fillStyle = core + ha + ')';
+          ctx.shadowColor = glowCol + ha + ')';
+          ctx.shadowBlur = 18 * inv;
+          ctx.beginPath();
+          ctx.ellipse(headX + 1, headY + headH / 2, Math.max(2, 4 * inv), Math.max(2, headH * 0.35), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function tick(ts) {
+      rafId = requestAnimationFrame(tick);
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+
+      if (!visible) {
+        // decay trail anyway
+        for (let i = trail.length - 1; i >= 0; i--) {
+          trail[i].age += dt;
+          if (trail[i].age >= trail[i].life) trail.splice(i, 1);
+        }
+        draw();
+        return;
+      }
+
+      // Smooth caret movement (lerp). Faster when far (comet jump), softer when close.
+      const dx = target.x - current.x;
+      const dy = target.y - current.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+
+      const speed = dist > 120 ? 18 : dist > 40 ? 14 : 11;
+      const factor = 1 - Math.exp(-speed * dt);
+      const prev = { ...current };
+      current.x += dx * factor;
+      current.y += dy * factor;
+      current.h += (target.h - current.h) * (1 - Math.exp(-14 * dt));
+
+      // Emit trail segments when moving noticeably
+      const moveDist = Math.sqrt(Math.pow(current.x - prev.x, 2) + Math.pow(current.y - prev.y, 2));
+      if (moveDist > 0.4) {
+        emitTrail(prev, current, dt);
+      } else if (dist > 0.8) {
+        // still approaching target
+        emitTrail(prev, current, dt);
+      }
+
+      // Age trail
+      for (let i = trail.length - 1; i >= 0; i--) {
+        trail[i].age += dt;
+        if (trail[i].age >= trail[i].life) trail.splice(i, 1);
+      }
+
+      // Position fake caret
+      caret.style.left = current.x + 'px';
+      caret.style.top = current.y + 'px';
+      caret.style.height = Math.max(14, current.h) + 'px';
+      const outOfView = current.y < -4 || current.y > shell.clientHeight - 4;
+      caret.style.opacity = outOfView ? '0' : (shell.classList.contains('typing') ? '1' : '');
+
+      // Stretch caret slightly during movement for elastic feel
+      const stretch = Math.min(10, dist * 0.08 + moveDist * 0.35);
+      if (stretch > 0.5) {
+        const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+        // keep mostly vertical caret but add slight width stretch on horizontal jumps
+        const horizontalness = Math.abs(dx) / (Math.abs(dx) + Math.abs(dy) + 0.001);
+        const w = 2 + stretch * horizontalness * 0.6;
+        caret.style.width = w.toFixed(2) + 'px';
+        caret.style.borderRadius = '2px';
+      } else {
+        caret.style.width = '2px';
+      }
+
+      // typing blink control
+      if (performance.now() > typingUntil) {
+        shell.classList.remove('typing');
+      }
+
+      draw();
+    }
+
+    function show() {
+      visible = true;
+      shell.classList.add('focused');
+      updateTarget();
+      current = { ...target };
+      caret.style.opacity = '1';
+    }
+
+    function hide() {
+      visible = false;
+      shell.classList.remove('focused', 'typing');
+      caret.style.opacity = '0';
+    }
+
+    // Event wiring
+    const schedule = () => { requestAnimationFrame(updateTarget); };
+    textarea.addEventListener('focus', () => { show(); schedule(); });
+    textarea.addEventListener('blur', hide);
+    textarea.addEventListener('input', schedule);
+    textarea.addEventListener('keydown', schedule);
+    textarea.addEventListener('keyup', schedule);
+    textarea.addEventListener('click', schedule);
+    textarea.addEventListener('mouseup', schedule);
+    textarea.addEventListener('select', schedule);
+    textarea.addEventListener('scroll', schedule);
+    window.addEventListener('resize', () => { resizeCanvas(); schedule(); });
+
+    // Observe size changes (textarea auto-resize)
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(() => { resizeCanvas(); schedule(); });
+      ro.observe(textarea);
+      ro.observe(shell);
+    }
+
+    // Initial
+    resizeCanvas();
+    updateTarget();
+    current = { ...target };
+    shell.classList.add('caret-ready');
+    rafId = requestAnimationFrame(tick);
+
+    // Expose for debugging/cleanup if needed
+    window.__femboyCaretTrail = { stop() { if (rafId) cancelAnimationFrame(rafId); } };
+  }
+
+  // --------------------------------------------------
   // UI ACTIONS
   // --------------------------------------------------
   function isMobileLayout() {
@@ -1743,10 +2655,26 @@
 
     const chat = getActiveChat();
     if (chat) {
-      dom.chatSubtitle.textContent = state.mode === 'plan' ? 'Plan mode' : 'Build mode';
+      const project = getActiveProject();
+      const modeLabel = state.mode === 'plan' ? 'Plan mode' : 'Build mode';
+      dom.chatSubtitle.textContent = project ? `${modeLabel} · ${project.name}` : modeLabel;
     }
 
     saveStore();
+  }
+
+  function applyTheme(theme, { persist = true } = {}) {
+    state.theme = theme === 'light' ? 'light' : 'dark';
+    document.body.classList.toggle('theme-light', state.theme === 'light');
+    if (dom.themeLabel) dom.themeLabel.textContent = state.theme === 'light' ? 'Тёмная тема' : 'Белая тема';
+    if (dom.btnTheme) dom.btnTheme.title = state.theme === 'light' ? 'Переключить на тёмную тему' : 'Переключить на белую тему';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', state.theme === 'light' ? '#f3f3f3' : '#0b0b0b');
+    if (persist) saveStore();
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === 'light' ? 'dark' : 'light');
   }
 
   async function copyToClipboard(text) {
@@ -1888,9 +2816,23 @@
       if (e.target === dom.settingsModal) closeSettings();
     });
 
-    // Escape closes modal / sidebar
+    // Escape closes modal / sidebar / search
     document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (dom.searchPopup.classList.contains('open')) closeSearchPopup();
+        else openSearchPopup();
+        return;
+      }
       if (e.key === 'Escape') {
+        if (dom.searchPopup.classList.contains('open')) {
+          closeSearchPopup();
+          return;
+        }
+        if (dom.projectModal.classList.contains('open')) {
+          closeProjectModal();
+          return;
+        }
         if (dom.settingsModal.classList.contains('open')) {
           closeSettings();
           return;
@@ -1922,6 +2864,46 @@
       loadModelsFromProvider();
     });
 
+    // Auto-reload models when baseUrl/apiKey change (debounced)
+    const debouncedAutoLoad = debounce(() => {
+      const providerId = dom.settingProvider.value || 'custom';
+      if (providerId !== 'custom') loadModelsFromProvider({ silent: true });
+    }, 700);
+    dom.settingBaseUrl.addEventListener('input', debouncedAutoLoad);
+    dom.settingApiKey.addEventListener('input', debouncedAutoLoad);
+
+    // Projects
+    if (dom.projectSelect) dom.projectSelect.addEventListener('change', () => setActiveProject(dom.projectSelect.value));
+    if (dom.btnAddProject) dom.btnAddProject.addEventListener('click', () => openProjectModal(null));
+    if (dom.btnEditProject) dom.btnEditProject.addEventListener('click', () => {
+      if (!state.activeProjectId) { showToast('Сначала выбери проект'); return; }
+      openProjectModal(state.activeProjectId);
+    });
+    if (dom.btnCloseProjectModal) dom.btnCloseProjectModal.addEventListener('click', closeProjectModal);
+    if (dom.btnCancelProject) dom.btnCancelProject.addEventListener('click', closeProjectModal);
+    if (dom.btnSaveProject) dom.btnSaveProject.addEventListener('click', saveProjectFromModal);
+    if (dom.btnDeleteProject) dom.btnDeleteProject.addEventListener('click', () => {
+      const id = dom.projectModal.dataset.editingId;
+      if (id) deleteProjectById(id);
+    });
+    if (dom.btnPickProjectFolder) dom.btnPickProjectFolder.addEventListener('click', async () => {
+      try {
+        if (!window.femboy?.dialog?.pickFolder) {
+          showToast('Выбор папки доступен в десктопном приложении');
+          return;
+        }
+        const folder = await window.femboy.dialog.pickFolder();
+        if (folder) dom.projectPath.value = folder;
+      } catch (e) {
+        console.warn('Folder pick failed:', e);
+      }
+    });
+    if (dom.projectModal) {
+      dom.projectModal.addEventListener('click', (e) => {
+        if (e.target === dom.projectModal) closeProjectModal();
+      });
+    }
+
     // Toggle API key visibility
     dom.btnToggleKey.addEventListener('click', () => {
       const isPass = dom.settingApiKey.type === 'password';
@@ -1931,17 +2913,30 @@
 
     // Composer
     dom.btnSend.addEventListener('click', sendCurrentMessage);
+    if (dom.btnAttach && dom.fileInput) {
+      dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
+      dom.fileInput.addEventListener('change', onFilesSelected);
+    }
     dom.promptInput.addEventListener('keydown', handleComposerKeydown);
     dom.promptInput.addEventListener('input', () => {
       updateCharCount();
       autoResizeTextarea();
     });
 
-    // Chat search
-    if (dom.chatSearch) {
-      dom.chatSearch.addEventListener('input', () => {
-        state.chatSearch = dom.chatSearch.value || '';
-        renderChatList();
+    // Chat search popup
+    if (dom.btnChatSearch) dom.btnChatSearch.addEventListener('click', openSearchPopup);
+    if (dom.btnCloseSearch) dom.btnCloseSearch.addEventListener('click', closeSearchPopup);
+    if (dom.searchPopup) {
+      dom.searchPopup.addEventListener('click', (e) => {
+        if (e.target === dom.searchPopup) closeSearchPopup();
+      });
+    }
+    if (dom.searchPopupInput) {
+      dom.searchPopupInput.addEventListener('input', () => {
+        renderSearchResults(dom.searchPopupInput.value || '');
+      });
+      dom.searchPopupInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeSearchPopup();
       });
     }
 
@@ -1956,22 +2951,33 @@
       });
     }
 
-    // Background
+    // Background / theme
     dom.btnCycleBg.addEventListener('click', cycleBackground);
+    if (dom.btnTheme) dom.btnTheme.addEventListener('click', toggleTheme);
 
     // Global click delegation
     document.addEventListener('click', handleGlobalClick);
 
-    // Prevent drag/drop from navigating away
+    // Prevent drag/drop from navigating away, but allow dropping files into composer
     document.addEventListener('dragover', (e) => { e.preventDefault(); });
-    document.addEventListener('drop', (e) => { e.preventDefault(); });
+    document.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (files.length > 0) {
+        // simulate file input selection
+        onFilesSelected({ target: { files } });
+      }
+    });
   }
 
   async function init() {
     loadStore();
     bindEvents();
     applySettingsToUI();
+    applyTheme(state.theme || 'dark', { persist: false });
     setMode(state.mode || 'build');
+    renderProjectSelect();
+    renderAttachments();
 
     if (state.sidebarCollapsed) {
       dom.sidebar.classList.add('collapsed');
@@ -1996,13 +3002,20 @@
     // Load backgrounds (async)
     loadBackgrounds().catch((e) => console.warn('Background load failed:', e));
 
+    // Caret trail (Kitty/Neovide-like)
+    try {
+      initCaretTrail();
+    } catch (e) {
+      console.warn('Caret trail init failed:', e);
+    }
+
     // Focus input
     setTimeout(() => {
       dom.promptInput.focus();
     }, 300);
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.0.0 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.0 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   if (document.readyState === 'loading') {

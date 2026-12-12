@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -100,6 +100,16 @@ ipcMain.handle('shell:openExternal', (_e, url) => {
   if (typeof url === 'string' && (url.startsWith('http:') || url.startsWith('https:'))) {
     return shell.openExternal(url);
   }
+});
+
+ipcMain.handle('dialog:pickFolder', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Выбери папку проекта',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return null;
+  return res.filePaths[0];
 });
 
 ipcMain.handle('backgrounds:list', () => {
@@ -252,13 +262,42 @@ function buildRequestOptions(payload) {
     for (const m of messages) {
       if (!m || typeof m !== 'object') continue;
       const role = m.role;
-      const content = typeof m.content === 'string' ? m.content : '';
+      const content = m.content;
+
       if (role === 'system') {
-        if (content.trim()) systemParts.push(content);
+        const sysText = typeof content === 'string' ? content : '';
+        if (sysText.trim()) systemParts.push(sysText);
         continue;
       }
-      if (role === 'user' || role === 'assistant') {
-        outMessages.push({ role, content });
+      if (role !== 'user' && role !== 'assistant') continue;
+
+      if (Array.isArray(content)) {
+        // Convert OpenAI-style content parts to Anthropic format
+        const parts = [];
+        for (const part of content) {
+          if (!part || typeof part !== 'object') continue;
+          if (part.type === 'text') {
+            parts.push({ type: 'text', text: String(part.text || '') });
+          } else if (part.type === 'image_url') {
+            const url = part.image_url?.url || part.image_url || '';
+            if (typeof url === 'string' && url.startsWith('data:')) {
+              const match = url.match(/^data:([^;]+);base64,(.*)$/);
+              if (match) {
+                parts.push({
+                  type: 'image',
+                  source: { type: 'base64', media_type: match[1], data: match[2] }
+                });
+              }
+            } else if (typeof url === 'string' && url.startsWith('http')) {
+              parts.push({ type: 'image', source: { type: 'url', url } });
+            }
+          } else if (part.type === 'image' && part.source) {
+            parts.push(part);
+          }
+        }
+        outMessages.push({ role, content: parts.length ? parts : [{ type: 'text', text: '' }] });
+      } else {
+        outMessages.push({ role, content: typeof content === 'string' ? content : '' });
       }
     }
 
@@ -293,12 +332,17 @@ function buildRequestOptions(payload) {
     endpoint = endpoint + '/chat/completions';
   }
 
+  const normalized = messages
+    .filter(m => m && (m.role === 'system' || m.role === 'user' || m.role === 'assistant'))
+    .map(m => {
+      // allow array content (vision)
+      if (Array.isArray(m.content)) return { role: m.role, content: m.content };
+      return { role: m.role, content: typeof m.content === 'string' ? m.content : '' };
+    });
+
   const body = {
     model,
-    messages: messages.map(m => ({
-      role: m.role,
-      content: typeof m.content === 'string' ? m.content : ''
-    })).filter(m => m.role === 'system' || m.role === 'user' || m.role === 'assistant'),
+    messages: normalized,
     temperature,
     stream
   };

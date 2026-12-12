@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('femboy', {
   shell: {
     openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
   },
+  dialog: {
+    pickFolder: () => ipcRenderer.invoke('dialog:pickFolder')
+  },
   backgrounds: {
     list: () => ipcRenderer.invoke('backgrounds:list')
   },

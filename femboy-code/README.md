@@ -1,122 +1,66 @@
-# Femboy Code (v1.2.0)
+# Femboy Code
 
-Минималистичное десктопное приложение (Electron) в чёрно-белом стиле — **Femboy Code**.  
-Фон: бойкиссер-картинки (можно менять кнопкой «Сменить фон»).
+Милое desktop-приложение для AI-кодинга в эстетике бойкиссера: чёрно-белый стиль, минималистичный интерфейс, встроенный чат с API-провайдерами.
 
-## Что нового в v1.2.0
+## Что умеет
 
-- Ещё более минималистичный интерфейс
-- Больше моделей у провайдеров + кнопка **«Загрузить модели»** (подтягивает список с API)
-- Поиск чатов и скрываемая панель чатов
-- Ответы ИИ визуально отделены от сообщений пользователя
-- Поддержка reasoning/think блоков и улучшенное отображение code/diff блоков
-- Убрана кнопка «Очистить чат» из верхней панели
-- Закруглённая иконка
-- Кастомный NSIS-установщик (брендированный под Femboy Code)
+- Минималистичный интерфейс в стиле OpenCode (чат + настройки)
+- Режимы **Build / Plan**
+- Система **проектов** (название, папка, заметки/контекст; чаты можно привязывать к проекту)
+- Подключение API-провайдеров: OpenAI, OpenRouter, Anthropic, Google Gemini (OpenAI-compatible endpoint), DeepSeek, Groq, Mistral, xAI, Together, Fireworks, Perplexity, Cohere, Ollama, LM Studio, Custom
+- Автозагрузка списка моделей через API выбранного провайдера (для **Custom** можно указать модель вручную)
+- Потоковые ответы (SSE) + отображение reasoning/think-блоков, когда провайдер их отдаёт
+- Вложения: изображения и текстовые файлы (для моделей/провайдеров с поддержкой vision — изображения)
+- Поиск по чатам (кнопка-иконка с попапом)
+- Скрываемая боковая панель чатов
+- Белая и тёмная тема
+- Фоны с бойкиссерами (несколько вариантов) + переключение фона
+- Анимированный курсор в поле ввода (плавный шлейф)
+- Игровые статусы/ASCII-анимации во время генерации
+- Сохранение настроек/чатов/проектов локально
+- Сборка в `.exe` для Windows (NSIS установщик + portable)
 
-## Поддерживаемые провайдеры
-
-- **OpenAI** (GPT-4o, GPT-4.1, o4-mini и др.)
-- **OpenRouter** (много моделей через один ключ)
-- **Anthropic (Claude)** (нативный Messages API)
-- **Google Gemini** (OpenAI-compatible endpoint)
-- **DeepSeek**
-- **Groq**
-- **Mistral**
-- **xAI (Grok)**
-- **Together AI**
-- **Fireworks**
-- **Perplexity**
-- **Cohere**
-- **Ollama** (локально)
-- **LM Studio** (локально)
-- **Custom** (любой OpenAI-compatible endpoint)
-
-## Запуск на ПК (Windows / macOS / Linux)
-
-### 1) Установи Node.js
-Node.js LTS (18+): https://nodejs.org/
-
-### 2) Установи зависимости
+## Запуск в разработке
 
 ```bash
 cd femboy-code
 npm install
-```
-
-### 3) Запусти
-
-```bash
 npm start
 ```
-
-## Настройка API
-
-1. Открой **Настройки** (кнопка в сайдбаре или клик по названию модели сверху)
-2. Выбери провайдера
-3. Вставь **API Key**
-4. При необходимости измени **Model** и **Base URL**
-5. Нажми **Сохранить**
-
-### Примеры
-
-**OpenAI**
-- Provider: OpenAI
-- Base URL: `https://api.openai.com/v1`
-- Model: `gpt-4o-mini`
-
-**OpenRouter**
-- Provider: OpenRouter
-- Base URL: `https://openrouter.ai/api/v1`
-- Model: `openai/gpt-4o-mini` (или любая доступная модель)
-
-**Anthropic (Claude)**
-- Provider: Anthropic (Claude)
-- Base URL: `https://api.anthropic.com/v1`
-- Model: `claude-sonnet-4-20250514`
-
-**Gemini**
-- Provider: Google Gemini
-- Base URL: `https://generativelanguage.googleapis.com/v1beta/openai`
-- Model: `gemini-2.0-flash`
-
-**Ollama (локально)**
-- Provider: Ollama
-- Base URL: `http://localhost:11434/v1`
-- API key: можно оставить пустым
-- Model: `llama3.1` (или любая локальная модель)
 
 ## Сборка Windows (.exe)
 
 ```bash
+cd femboy-code
+npm install
 npm run build:win
 ```
 
-Готовые файлы появятся в `dist/`.
+Готовые файлы появятся в `femboy-code/dist/`:
+- `Femboy-Code-Setup-<version>-Windows.exe` — установщик
+- `Femboy-Code-Portable-<version>-Windows.exe` — portable версия
 
-## Фоны
+## Настройка API
 
-Картинки лежат в:
+1. Открой **Настройки**.
+2. Выбери провайдера.
+3. При необходимости измени Base URL.
+4. Вставь API ключ (для локальных Ollama/LM Studio обычно не нужен).
+5. Дождись автозагрузки моделей (или нажми «Обновить список») и выбери модель.
+6. Для **Custom** провайдера модель вводится вручную.
 
-```text
-assets/backgrounds/
-```
+### Примечания
 
-Можно добавлять свои `.png` / `.jpg` / `.webp` файлы.
+- Для OpenAI-compatible провайдеров можно указывать базовый URL как `https://.../v1` или полный `.../chat/completions`.
+- Для Anthropic поддерживаются `/v1/messages` и авто-форматирование сообщений.
+- Картинки во вложениях отправляются как image input (vision). Поддержка зависит от выбранной модели/провайдера.
+- Фоны лежат в `assets/backgrounds/` (можно добавить свои файлы).
 
 ## Структура
 
-```text
-femboy-code/
-  assets/
-    backgrounds/
-    icon.ico
-    icon.png
-  src/
-    main.js
-    preload.js
-    index.html
-    styles.css
-    app.js
-  package.json
-```
+- `src/main.js` — Electron main process, IPC, запросы к API
+- `src/preload.js` — безопасный мост в renderer
+- `src/index.html` — интерфейс
+- `src/styles.css` — стили
+- `src/app.js` — логика UI/чатов/настроек/проектов
+- `assets/backgrounds/` — фоновые картинки
