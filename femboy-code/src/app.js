@@ -404,6 +404,12 @@
     providerStrip: $('providerStrip'),
     providerHint: $('providerHint'),
     providerCurrentLabel: $('providerCurrentLabel'),
+    btnSettingsProviderPicker: $('btnSettingsProviderPicker'),
+    settingsProviderPickerLabel: $('settingsProviderPickerLabel'),
+    settingsProviderMenu: $('settingsProviderMenu'),
+    settingsProviderList: $('settingsProviderList'),
+    baseUrlField: $('baseUrlField'),
+    apiKeyField: $('apiKeyField'),
     settingBaseUrl: $('settingBaseUrl'),
     settingApiKey: $('settingApiKey'),
     settingModel: $('settingModel'),
@@ -865,7 +871,7 @@
           if (line.startsWith('-') && !line.startsWith('---')) return `<span class="diff-line diff-del">${line}</span>`;
           if (line.startsWith('@@')) return `<span class="diff-line diff-hunk">${line}</span>`;
           return `<span class="diff-line">${line}</span>`;
-        }).join('\n');
+        }).join('');
       }
 
       return (
@@ -988,8 +994,7 @@
 
     dom.chatTitle.textContent = chat.title || 'Новый чат';
     const project = getActiveProject();
-    const modeLabel = state.mode === 'plan' ? 'Plan mode' : 'Build mode';
-    dom.chatSubtitle.textContent = project ? `${modeLabel} · ${project.name}` : modeLabel;
+    dom.chatSubtitle.textContent = project ? project.name : 'Готов к работе';
 
     if (chat.messages.length === 0) {
       dom.welcomeScreen.classList.remove('hidden');
@@ -1031,17 +1036,19 @@
     return { reasoning: '', visible: src };
   }
 
-  function renderReasoningBlock(reasoning, isStreaming) {
+  function renderReasoningBlock(reasoning, isStreaming, displayText = null) {
     const text = String(reasoning || '').trim();
     if (!text) return '';
+    const shown = displayText !== null ? String(displayText) : text;
     const openAttr = isStreaming ? ' open' : '';
+    const streamingAttr = isStreaming ? ' data-streaming="1"' : '';
     return `
-      <details class="reasoning-block"${openAttr}>
+      <details class="reasoning-block"${openAttr}${streamingAttr}>
         <summary class="reasoning-summary">
           <span class="reasoning-summary-icon" aria-hidden="true"></span>
           <span>${isStreaming ? 'Размышление...' : 'Размышление'}</span>
         </summary>
-        <div class="reasoning-content">${escapeHtml(text).replace(/\n/g, '<br />')}</div>
+        <div class="reasoning-content">${escapeHtml(shown).replace(/\n/g, '<br />')}</div>
       </details>
     `;
   }
@@ -1088,7 +1095,7 @@
     const parts = [];
     for (const l of oldLines) parts.push(`<span class="diff-line diff-del">${escapeHtml('- ' + l)}</span>`);
     for (const l of newLines) parts.push(`<span class="diff-line diff-add">${escapeHtml('+ ' + l)}</span>`);
-    return parts.join('\n');
+    return parts.join('');
   }
   function renderToolDetailHtml(ev) {
     const name = ev?.name || '';
@@ -1122,8 +1129,8 @@
       const file = fileNameFromPath(args.path);
       const content = String(args.content ?? '');
       const preview = content.slice(0, 4000);
-      const body = preview.split('\n').map(l => `<span class="diff-line diff-add">${escapeHtml('+ ' + l)}</span>`).join('\n');
-      const extra = content.length > 4000 ? `\n<span class="diff-line">${escapeHtml('... (обрезано)')}</span>` : '';
+      const body = preview.split('\n').map(l => `<span class="diff-line diff-add">${escapeHtml('+ ' + l)}</span>`).join('');
+      const extra = content.length > 4000 ? `<span class="diff-line">${escapeHtml('... (обрезано)')}</span>` : '';
       return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
       <div class="tool-diff"><pre><code>${body}${extra}</code></pre></div>`;
     }
@@ -1214,7 +1221,7 @@
       </div>`;
   }
 
-  function renderTimeline(msg, { isStreaming = false } = {}) {
+  function renderTimeline(msg, { isStreaming = false, hasReasoning = false } = {}) {
     const timeline = Array.isArray(msg?.timeline) ? msg.timeline : null;
     if (!timeline || timeline.length === 0) return null;
     const toolEvents = Array.isArray(msg.toolEvents) ? msg.toolEvents : [];
@@ -1245,7 +1252,7 @@
       }
     }
 
-    if (isStreaming && !html.trim()) {
+    if (isStreaming && !html.trim() && !hasReasoning) {
       html = `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>`;
     }
     return html;
@@ -1314,7 +1321,7 @@
       }
       const isStreaming = !!msg.pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === msg.id);
       const reasoningHtml = renderReasoningBlock(reasoning, !!isStreaming && !!reasoning);
-      const timelineHtml = renderTimeline(msg, { isStreaming });
+      const timelineHtml = renderTimeline(msg, { isStreaming, hasReasoning: !!reasoning });
       if (timelineHtml !== null) {
         bubble.innerHTML = `${reasoningHtml}${timelineHtml}`;
       } else {
@@ -1322,7 +1329,7 @@
         const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
         const contentHtml = visible
           ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-          : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>` : '');
+          : ((isStreaming && !toolEventsHtml && !reasoning) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>` : '');
         bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
       }
     }
@@ -1331,6 +1338,82 @@
     body.appendChild(bubble);
     el.appendChild(body);
     return el;
+  }
+
+  function stopReasoningInterpolator(bubble) {
+    if (bubble && bubble._reasonRaf) {
+      cancelAnimationFrame(bubble._reasonRaf);
+      bubble._reasonRaf = 0;
+    }
+  }
+
+  function ensureReasoningInterpolator(bubble) {
+    if (!bubble || bubble._reasonRaf) return;
+    const tick = () => {
+      bubble._reasonRaf = 0;
+      const target = String(bubble._reasonTarget || '');
+      const shown = Number(bubble._reasonShown || 0);
+      if (!target) {
+        bubble._reasonShown = 0;
+        return;
+      }
+      if (shown >= target.length) {
+        bubble._reasonShown = target.length;
+        return;
+      }
+      // Fast catch-up: never hide content too much during interpolation.
+      const remaining = target.length - shown;
+      const step = Math.max(6, Math.ceil(remaining * 0.28));
+      const nextLen = Math.min(target.length, shown + step);
+      bubble._reasonShown = nextLen;
+      const reasonEl = bubble.querySelector('.reasoning-content');
+      if (reasonEl) {
+        const nextText = target.slice(0, nextLen);
+        const html = escapeHtml(nextText).replace(/\n/g, '<br />');
+        if (reasonEl.innerHTML !== html) reasonEl.innerHTML = html;
+        const distance = reasonEl.scrollHeight - reasonEl.scrollTop - reasonEl.clientHeight;
+        if (distance > 0) {
+          reasonEl.scrollTop = reasonEl.scrollHeight;
+        }
+      }
+      if (nextLen < target.length) {
+        bubble._reasonRaf = requestAnimationFrame(tick);
+      }
+    };
+    bubble._reasonRaf = requestAnimationFrame(tick);
+  }
+
+  function syncReasoningInterpolation(bubble, reason, isStreaming) {
+    if (!bubble) return;
+    const target = String(reason || '');
+    bubble._reasonTarget = target;
+    const reasonEl = bubble.querySelector('.reasoning-content');
+    if (!reasonEl) {
+      stopReasoningInterpolator(bubble);
+      bubble._reasonShown = 0;
+      return;
+    }
+    if (!target) {
+      stopReasoningInterpolator(bubble);
+      bubble._reasonShown = 0;
+      reasonEl.innerHTML = '';
+      return;
+    }
+    if (!isStreaming) {
+      stopReasoningInterpolator(bubble);
+      bubble._reasonShown = target.length;
+      const html = escapeHtml(target).replace(/\n/g, '<br />');
+      if (reasonEl.innerHTML !== html) reasonEl.innerHTML = html;
+      return;
+    }
+    // While streaming: reveal smoothly but keep up.
+    if (typeof bubble._reasonShown !== 'number') bubble._reasonShown = 0;
+    if (bubble._reasonShown > target.length) bubble._reasonShown = target.length;
+    // If the block is new and we have a lot of text already, don't hide too much.
+    if (bubble._reasonShown === 0 && target.length > 0) {
+      bubble._reasonShown = Math.max(0, target.length - Math.min(target.length, 180));
+    }
+    ensureReasoningInterpolator(bubble);
   }
 
   function updateMessageElement(messageId, content, { pending = false, error = false, reasoning = '' } = {}) {
@@ -1377,14 +1460,19 @@
 
     const prevReasoning = bubble.querySelector('.reasoning-block');
     const reasoningWasOpen = prevReasoning ? prevReasoning.open : null;
+    const prevReasonShown = Number(bubble._reasonShown || 0);
     const toolOpenState = {};
     bubble.querySelectorAll('.tool-event').forEach((el) => {
       const id = el.getAttribute('data-tool-id');
       if (id) toolOpenState[id] = el.open;
     });
 
-    const reasoningHtml = renderReasoningBlock(reason, !!isStreaming && !!reason);
-    const timelineHtml = msg ? renderTimeline(msg, { isStreaming }) : null;
+    const isStreamingReason = !!isStreaming && !!reason;
+    const reasonDisplay = isStreamingReason
+      ? reason.slice(0, Math.min(prevReasonShown, reason.length))
+      : reason;
+    const reasoningHtml = renderReasoningBlock(reason, isStreamingReason, reasonDisplay);
+    const timelineHtml = msg ? renderTimeline(msg, { isStreaming, hasReasoning: !!reason }) : null;
 
     if (timelineHtml !== null) {
       bubble.innerHTML = `${reasoningHtml}${timelineHtml}`;
@@ -1393,27 +1481,23 @@
       const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
       const contentHtml = visible
         ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-        : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>` : '');
+        : ((isStreaming && !toolEventsHtml && !reason) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>` : '');
       bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
     }
 
     const newReasoning = bubble.querySelector('.reasoning-block');
     if (newReasoning && reasoningWasOpen !== null) newReasoning.open = reasoningWasOpen;
+    if (newReasoning && isStreamingReason && !prevReasoning) {
+      // First appearance: allow a single reveal animation, then interpolate.
+      newReasoning.removeAttribute('data-streaming');
+    }
     bubble.querySelectorAll('.tool-event').forEach((el) => {
       const id = el.getAttribute('data-tool-id');
       if (id && Object.prototype.hasOwnProperty.call(toolOpenState, id)) el.open = toolOpenState[id];
     });
 
-    // Smooth-follow reasoning while streaming
-    if (isStreaming && reason) {
-      const reasonEl = bubble.querySelector('.reasoning-content');
-      if (reasonEl) {
-        const distance = reasonEl.scrollHeight - reasonEl.scrollTop - reasonEl.clientHeight;
-        if (distance > 0 && distance < 160) {
-          reasonEl.scrollTo({ top: reasonEl.scrollHeight, behavior: 'smooth' });
-        }
-      }
-    }
+    // Interpolate reasoning reveal in real time (fast catch-up, never hides too much).
+    syncReasoningInterpolation(bubble, reason, isStreamingReason);
   }
 
   // --------------------------------------------------
@@ -1527,24 +1611,87 @@
   }
 
   function populateProviderStrip(activeId) {
-    dom.providerStrip.innerHTML = '';
-    for (const p of PROVIDERS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'provider-chip' + (p.id === activeId ? ' active' : '');
-      btn.dataset.providerId = p.id;
-      btn.textContent = p.name;
-      btn.addEventListener('click', () => {
-        // stash current provider key before switching
-        const currentId = dom.settingProvider.value || state.settings.provider || 'openai';
-        if (!state.settings.apiKeyByProvider || typeof state.settings.apiKeyByProvider !== 'object') {
-          state.settings.apiKeyByProvider = {};
-        }
-        state.settings.apiKeyByProvider[currentId] = dom.settingApiKey.value.trim();
-        selectProvider(p.id, { applyPreset: true });
-      });
-      dom.providerStrip.appendChild(btn);
+    // New UI: provider listbox (same style as model picker).
+    if (dom.settingsProviderList) {
+      dom.settingsProviderList.innerHTML = '';
+      for (const p of PROVIDERS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'model-picker-item' + (p.id === activeId ? ' active' : '');
+        btn.dataset.providerId = p.id;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', p.id === activeId ? 'true' : 'false');
+        btn.innerHTML = `<span class="model-picker-item-name"></span>`;
+        btn.querySelector('.model-picker-item-name').textContent = p.name;
+        btn.addEventListener('click', () => {
+          // stash current provider key before switching
+          const currentId = dom.settingProvider.value || state.settings.provider || 'openai';
+          if (!state.settings.apiKeyByProvider || typeof state.settings.apiKeyByProvider !== 'object') {
+            state.settings.apiKeyByProvider = {};
+          }
+          state.settings.apiKeyByProvider[currentId] = dom.settingApiKey.value.trim();
+          selectProvider(p.id, { applyPreset: true });
+          closeSettingsProviderMenu();
+        });
+        dom.settingsProviderList.appendChild(btn);
+      }
     }
+    // Backward-safe: if old strip exists, keep it empty.
+    if (dom.providerStrip) dom.providerStrip.innerHTML = '';
+    syncSettingsProviderPicker();
+  }
+
+  function syncSettingsProviderPicker() {
+    const currentId = dom.settingProvider?.value || state.settings.provider || 'openai';
+    const p = getProviderById(currentId);
+    if (dom.settingsProviderPickerLabel) dom.settingsProviderPickerLabel.textContent = p.name || p.id;
+    if (dom.settingsProviderList) {
+      dom.settingsProviderList.querySelectorAll('.model-picker-item').forEach(item => {
+        const active = item.dataset.providerId === currentId;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  function positionFixedMenu(menu, anchor) {
+    if (!menu || !anchor) return;
+    const r = anchor.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - r.bottom - 10;
+    const spaceAbove = r.top - 10;
+    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const maxH = Math.max(160, Math.min(320, openUp ? (spaceAbove - 10) : (spaceBelow - 10)));
+    menu.style.position = 'fixed';
+    menu.style.left = Math.max(8, Math.round(r.left)) + 'px';
+    menu.style.width = Math.round(r.width) + 'px';
+    menu.style.right = 'auto';
+    menu.style.maxHeight = Math.round(maxH) + 'px';
+    menu.style.zIndex = '400';
+    if (openUp) {
+      menu.style.top = 'auto';
+      menu.style.bottom = Math.max(8, Math.round(window.innerHeight - r.top + 8)) + 'px';
+    } else {
+      menu.style.top = Math.round(r.bottom + 8) + 'px';
+      menu.style.bottom = 'auto';
+    }
+  }
+
+  function openSettingsProviderMenu() {
+    if (!dom.settingsProviderMenu) return;
+    syncSettingsProviderPicker();
+    dom.settingsProviderMenu.classList.remove('hidden');
+    positionFixedMenu(dom.settingsProviderMenu, dom.btnSettingsProviderPicker);
+    dom.btnSettingsProviderPicker?.setAttribute('aria-expanded', 'true');
+  }
+  function closeSettingsProviderMenu() {
+    if (!dom.settingsProviderMenu) return;
+    dom.settingsProviderMenu.classList.add('hidden');
+    dom.btnSettingsProviderPicker?.setAttribute('aria-expanded', 'false');
+  }
+  function toggleSettingsProviderMenu() {
+    if (!dom.settingsProviderMenu) return;
+    if (dom.settingsProviderMenu.classList.contains('hidden')) openSettingsProviderMenu();
+    else closeSettingsProviderMenu();
   }
 
   function setModelSuggestions(providerId, extraModels = []) {
@@ -1608,9 +1755,26 @@
     const provider = getProviderById(providerId);
     dom.settingProvider.value = provider.id;
 
-    dom.providerStrip.querySelectorAll('.provider-chip').forEach(chip => {
-      chip.classList.toggle('active', chip.dataset.providerId === provider.id);
-    });
+    // Sync provider picker UI
+    if (dom.settingsProviderList) {
+      dom.settingsProviderList.querySelectorAll('.model-picker-item').forEach(item => {
+        const active = item.dataset.providerId === provider.id;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    }
+    if (dom.settingsProviderPickerLabel) dom.settingsProviderPickerLabel.textContent = provider.name || provider.id;
+    if (dom.providerStrip) {
+      dom.providerStrip.querySelectorAll('.provider-chip').forEach(chip => {
+        chip.classList.toggle('active', chip.dataset.providerId === provider.id);
+      });
+    }
+
+    // Base URL only for custom. Keep API key visible for providers that need it.
+    const isCustom = provider.id === 'custom';
+    const needsKey = provider.id !== 'ollama' && provider.id !== 'lmstudio';
+    if (dom.baseUrlField) dom.baseUrlField.classList.toggle('is-hidden', !isCustom);
+    if (dom.apiKeyField) dom.apiKeyField.classList.toggle('is-hidden', !needsKey);
 
     if (applyPreset) {
       state.availableModels = [...(provider.models || [])];
@@ -1733,7 +1897,8 @@
     if (!dom.settingsModelMenu) return;
     syncSettingsModelPicker();
     dom.settingsModelMenu.classList.remove('hidden');
-    setTimeout(() => dom.settingsModelSearch?.focus(), 0);
+    positionFixedMenu(dom.settingsModelMenu, dom.btnSettingsModelPicker);
+    setTimeout(() => dom.settingsModelSearch?.focus({ preventScroll: true }), 0);
   }
 
   function closeSettingsModelMenu() {
@@ -1783,6 +1948,8 @@
 
   function closeSettings() {
     dom.settingsModal.classList.remove('open');
+    closeSettingsProviderMenu();
+    closeSettingsModelMenu();
     // Revert live-previewed UI scale when closing without saving
     if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
     syncUiScaleLabel();
@@ -3237,7 +3404,11 @@
       startFunStatus();
     } else {
       stopFunStatus();
-      setStatusAnimated('Готово');
+      if (dom.statusText) {
+        _statusLast = '';
+        dom.statusText.textContent = '';
+        dom.statusText.classList.remove('status-fade-out');
+      }
     }
   }
   // BACKGROUNDS
@@ -3953,8 +4124,7 @@
     const chat = getActiveChat();
     if (chat) {
       const project = getActiveProject();
-      const modeLabel = state.mode === 'plan' ? 'Plan mode' : 'Build mode';
-      dom.chatSubtitle.textContent = project ? `${modeLabel} · ${project.name}` : modeLabel;
+      dom.chatSubtitle.textContent = project ? project.name : 'Готов к работе';
     }
 
     saveStore();
@@ -4222,6 +4392,15 @@
       loadModelsFromProvider();
     });
 
+    // Settings provider picker
+    if (dom.btnSettingsProviderPicker) {
+      dom.btnSettingsProviderPicker.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSettingsProviderMenu();
+      });
+    }
+
     // Settings model picker
     if (dom.btnSettingsModelPicker) {
       dom.btnSettingsModelPicker.addEventListener('click', (e) => {
@@ -4309,7 +4488,20 @@
       if (smenu && !smenu.classList.contains('hidden')) {
         if (!(smenu.contains(e.target) || (sbtn && sbtn.contains(e.target)))) closeSettingsModelMenu();
       }
+      const pmenu = dom.settingsProviderMenu;
+      const pbtn = dom.btnSettingsProviderPicker;
+      if (pmenu && !pmenu.classList.contains('hidden')) {
+        if (!(pmenu.contains(e.target) || (pbtn && pbtn.contains(e.target)))) closeSettingsProviderMenu();
+      }
     });
+    window.addEventListener('resize', () => {
+      if (dom.settingsModelMenu && !dom.settingsModelMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsModelMenu, dom.btnSettingsModelPicker);
+      if (dom.settingsProviderMenu && !dom.settingsProviderMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsProviderMenu, dom.btnSettingsProviderPicker);
+    });
+    dom.settingsModal?.addEventListener('scroll', () => {
+      if (dom.settingsModelMenu && !dom.settingsModelMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsModelMenu, dom.btnSettingsModelPicker);
+      if (dom.settingsProviderMenu && !dom.settingsProviderMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsProviderMenu, dom.btnSettingsProviderPicker);
+    }, { passive: true });
     if (dom.btnAttach && dom.fileInput) {
       dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
       dom.fileInput.addEventListener('change', onFilesSelected);
@@ -4485,7 +4677,7 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.10', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.11', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {
