@@ -344,7 +344,7 @@
     sidebarCollapsed: false,
     chatSearch: '',
     attachments: [],
-    theme: 'dark' // 'dark' | 'light'
+    availableModels: []
   };
 
   // --------------------------------------------------
@@ -364,20 +364,14 @@
     chatCount: $('chatCount'),
     btnOpenSettings: $('btnOpenSettings'),
     btnCycleBg: $('btnCycleBg'),
-    btnTheme: $('btnTheme'),
-    themeLabel: $('themeLabel'),
 
     // main top
     btnToggleSidebar: $('btnToggleSidebar'),
-    btnHideSidebar: $('btnHideSidebar'),
     sidebar: $('sidebar'),
     chatTitle: $('chatTitle'),
     chatSubtitle: $('chatSubtitle'),
     modeBuild: $('modeBuild'),
     modePlan: $('modePlan'),
-    modelPill: $('modelPill'),
-    modelPillDot: $('modelPillDot'),
-    modelPillText: $('modelPillText'),
 
     // messages
     messages: $('messages'),
@@ -390,9 +384,8 @@
     btnSend: $('btnSend'),
     sendIcon: $('sendIcon'),
     stopIcon: $('stopIcon'),
-    charCount: $('charCount'),
     statusText: $('statusText'),
-    composerModeText: $('composerModeText'),
+    composerModelSelect: $('composerModelSelect'),
     btnAttach: $('btnAttach'),
     fileInput: $('fileInput'),
     attachmentsRow: $('attachmentsRow'),
@@ -518,11 +511,7 @@
   }
 
   function updateCharCount() {
-    if (dom.charCount) dom.charCount.textContent = String(dom.promptInput.value.length);
-    if (dom.attachHint) {
-      const n = state.attachments.length;
-      dom.attachHint.textContent = n > 0 ? `вложений: ${n}` : 'можно прикрепить изображения/файлы';
-    }
+    // reserved (composer meta removed by design)
   }
 
   function autoResizeTextarea() {
@@ -591,9 +580,6 @@
         if (typeof parsed.sidebarCollapsed === 'boolean') {
           state.sidebarCollapsed = parsed.sidebarCollapsed;
         }
-        if (parsed.theme === 'light' || parsed.theme === 'dark') {
-          state.theme = parsed.theme;
-        }
       }
     } catch (e) {
       console.warn('Failed to load store:', e);
@@ -610,8 +596,7 @@
         activeChatId: state.activeChatId,
         mode: state.mode,
         activeBgIndex: state.activeBgIndex,
-        sidebarCollapsed: state.sidebarCollapsed,
-        theme: state.theme
+        sidebarCollapsed: state.sidebarCollapsed
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (e) {
@@ -633,8 +618,7 @@
           activeChatId: state.activeChatId,
           mode: state.mode,
           activeBgIndex: state.activeBgIndex,
-          sidebarCollapsed: state.sidebarCollapsed,
-          theme: state.theme
+          sidebarCollapsed: state.sidebarCollapsed
         }));
       } catch (e2) {
         console.warn('Failed to save store (fallback):', e2);
@@ -968,10 +952,6 @@
     el.className = `message ${msg.role === 'user' ? 'user' : 'assistant'}${msg.error ? ' error' : ''}`;
     el.dataset.messageId = msg.id;
 
-    const avatar = document.createElement('div');
-    avatar.className = 'message-avatar';
-    avatar.textContent = msg.role === 'user' ? 'Ты' : 'FC';
-
     const body = document.createElement('div');
     body.className = 'message-body';
 
@@ -1037,7 +1017,6 @@
 
     body.appendChild(meta);
     body.appendChild(bubble);
-    el.appendChild(avatar);
     el.appendChild(body);
     return el;
   }
@@ -1229,6 +1208,12 @@
     dom.modelHint.textContent = models.length
       ? `Доступно в списке: ${models.length}. Можно выбрать или вписать вручную.`
       : 'Список моделей пуст — впиши модель вручную или нажми «Загрузить модели».';
+
+    // Keep composer model list in sync (presets/fallback)
+    if (models.length > 0) {
+      state.availableModels = [...new Set([...(state.availableModels || []), ...models])].sort((a,b)=>a.localeCompare(b));
+      syncComposerModelSelect();
+    }
   }
 
   function updateProviderHint(providerId) {
@@ -1265,6 +1250,9 @@
       chip.classList.toggle('active', chip.dataset.providerId === provider.id);
     });
 
+    if (applyPreset) {
+      state.availableModels = [...(provider.models || [])];
+    }
     setModelSuggestions(provider.id);
     updateProviderHint(provider.id);
     setModelFieldMode(provider.id);
@@ -1374,9 +1362,11 @@
     };
 
     saveStore();
+    state.availableModels = [...(provider.models || [])];
     applySettingsToUI();
     closeSettings();
     showToast('Настройки сохранены');
+    refreshModelsForCurrentProvider({ silent: true }).catch(() => {});
   }
 
   function resetSettings() {
@@ -1388,12 +1378,103 @@
     showToast('Настройки сброшены');
   }
 
+  function syncComposerModelSelect() {
+    const sel = dom.composerModelSelect;
+    if (!sel) return;
+    const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
+    const current = String(state.settings.model || '').trim();
+    const base = Array.isArray(state.availableModels) && state.availableModels.length > 0
+      ? state.availableModels
+      : (provider.models || []);
+    const models = [...new Set([...base, ...(current ? [current] : [])])].filter(Boolean);
+
+    sel.innerHTML = '';
+
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = models.length ? 'Выбрать модель...' : 'Модель не настроена';
+    sel.appendChild(ph);
+
+    for (const m of models) {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      sel.appendChild(opt);
+    }
+
+    // For custom provider, add a hint option to open settings
+    if (provider.id === 'custom' && models.length === 0) {
+      ph.textContent = current ? current : 'Указать модель в настройках...';
+      if (current) {
+        const opt = document.createElement('option');
+        opt.value = current;
+        opt.textContent = current;
+        sel.innerHTML = '';
+        sel.appendChild(opt);
+      }
+    }
+
+    if (current) {
+      // ensure exists
+      let has = Array.from(sel.options).some(o => o.value === current);
+      if (!has) {
+        const opt = document.createElement('option');
+        opt.value = current;
+        opt.textContent = current;
+        sel.appendChild(opt);
+      }
+      sel.value = current;
+    } else {
+      sel.value = '';
+    }
+  }
+
+  function setModelFromComposer(value) {
+    const model = String(value || '').trim();
+    if (!model) return;
+    state.settings.model = model;
+    saveStore();
+    applySettingsToUI();
+  }
+
+  async function refreshModelsForCurrentProvider({ silent = true } = {}) {
+    const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
+    // Seed from presets immediately
+    if (!state.availableModels.length) {
+      state.availableModels = [...(provider.models || [])];
+      syncComposerModelSelect();
+    }
+
+    const baseUrl = String(state.settings.baseUrl || provider.baseUrl || '').trim().replace(/\/+$/, '');
+    const apiKey = String(state.settings.apiKey || '').trim();
+    if (!baseUrl) return;
+    if (!window.femboy || !window.femboy.models || typeof window.femboy.models.list !== 'function') return;
+
+    try {
+      const result = await window.femboy.models.list({
+        provider: provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
+        baseUrl,
+        apiKey
+      });
+      const models = Array.isArray(result?.models) ? result.models : [];
+      if (models.length > 0) {
+        const merged = [...new Set([...(provider.models || []), ...models])].sort((a,b)=>a.localeCompare(b));
+        state.availableModels = merged;
+        syncComposerModelSelect();
+      } else {
+        // keep presets
+        if (!state.availableModels.length) state.availableModels = [...(provider.models || [])];
+        syncComposerModelSelect();
+      }
+    } catch (e) {
+      if (!silent) console.warn('Model refresh failed:', e);
+      if (!state.availableModels.length) state.availableModels = [...(provider.models || [])];
+      syncComposerModelSelect();
+    }
+  }
+
   function applySettingsToUI() {
-    const s = state.settings;
-    const provider = getProviderById(s.provider || detectProviderFromSettings(s));
-    const model = s.model || provider.defaultModel || 'модель не выбрана';
-    dom.modelPillText.textContent = model;
-    dom.modelPillDot.classList.toggle('ready', isConfigured());
+    syncComposerModelSelect();
     updateWelcomeNote();
   }
 
@@ -1456,6 +1537,8 @@
         dom.settingModelSelect.appendChild(opt);
       }
       syncModelSelectToInput();
+      state.availableModels = merged;
+      syncComposerModelSelect();
       dom.modelHint.textContent = `Моделей в списке: ${merged.length} (загружено с API: ${models.length}).`;
       if (!silent) showToast(`Загружено моделей: ${models.length}`);
     } catch (err) {
@@ -1998,10 +2081,6 @@
     }
 
     state.bgLayerA = !state.bgLayerA;
-
-    // subtle zoom toggle
-    incoming.classList.add('zoomed');
-    outgoing.classList.remove('zoomed');
   }
 
   function setBackgroundByIndex(index, immediate = false) {
@@ -2105,7 +2184,6 @@
     state.activeBgIndex = chosen;
     dom.bgImageA.style.backgroundImage = `url("${state.backgrounds[chosen]}")`;
     dom.bgImageA.style.opacity = '1';
-    dom.bgImageA.classList.add('zoomed');
     state.bgLayerA = false; // next apply will use B
     dom.bgImageB.style.opacity = '0';
 
@@ -2240,6 +2318,34 @@
     dom.searchPopup.classList.remove('open');
   }
 
+  function messageTextForSearch(msg) {
+    if (!msg) return '';
+    if (typeof msg.displayContent === 'string' && msg.displayContent.trim()) return msg.displayContent;
+    if (typeof msg.content === 'string') return msg.content;
+    if (Array.isArray(msg.content)) {
+      return msg.content.map(p => (p && p.type === 'text' ? (p.text || '') : '')).join(' ');
+    }
+    return '';
+  }
+
+  function findChatSnippet(chat, q) {
+    const messages = Array.isArray(chat.messages) ? chat.messages : [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const text = messageTextForSearch(messages[i]);
+      const lower = text.toLowerCase();
+      const idx = lower.indexOf(q);
+      if (idx !== -1) {
+        const start = Math.max(0, idx - 28);
+        const end = Math.min(text.length, idx + q.length + 52);
+        let snippet = text.slice(start, end).replace(/\s+/g, ' ').trim();
+        if (start > 0) snippet = '…' + snippet;
+        if (end < text.length) snippet = snippet + '…';
+        return snippet;
+      }
+    }
+    return '';
+  }
+
   function renderSearchResults(query) {
     const q = String(query || '').trim().toLowerCase();
     const sorted = [...state.chats].sort((a, b) => {
@@ -2247,7 +2353,14 @@
       const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
       return tb - ta;
     });
-    const filtered = q ? sorted.filter(c => String(c.title || '').toLowerCase().includes(q)) : sorted;
+
+    const filtered = q ? sorted.map(chat => {
+      const title = String(chat.title || '').toLowerCase();
+      const inTitle = title.includes(q);
+      const snippet = inTitle ? '' : findChatSnippet(chat, q);
+      const inMessages = Boolean(snippet);
+      return { chat, inTitle, inMessages, snippet };
+    }).filter(x => x.inTitle || x.inMessages) : sorted.map(chat => ({ chat, inTitle: false, inMessages: false, snippet: '' }));
 
     dom.searchPopupResults.innerHTML = '';
     if (filtered.length === 0) {
@@ -2258,15 +2371,26 @@
       return;
     }
 
-    for (const chat of filtered.slice(0, 80)) {
+    for (const itemData of filtered.slice(0, 80)) {
+      const chat = itemData.chat;
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'search-result-item';
       item.innerHTML = `
-        <span class="search-result-title"></span>
+        <div class="search-result-main">
+          <span class="search-result-title"></span>
+          <span class="search-result-snippet"></span>
+        </div>
         <span class="search-result-meta"></span>
       `;
       item.querySelector('.search-result-title').textContent = chat.title || 'Новый чат';
+      const snippetEl = item.querySelector('.search-result-snippet');
+      if (itemData.snippet) {
+        snippetEl.textContent = itemData.snippet;
+        snippetEl.style.display = '';
+      } else {
+        snippetEl.style.display = 'none';
+      }
       item.querySelector('.search-result-meta').textContent = formatTime(chat.updatedAt || chat.createdAt);
       item.addEventListener('click', () => {
         openChat(chat.id);
@@ -2624,15 +2748,28 @@
 
   function closeSidebarOnMobile() {
     dom.sidebar.classList.remove('open');
+    if (isMobileLayout()) syncSidebarToggleIcon();
+  }
+
+  function syncSidebarToggleIcon() {
+    const mobile = isMobileLayout();
+    const collapsed = mobile ? !dom.sidebar.classList.contains('open') : dom.sidebar.classList.contains('collapsed');
+    if (dom.btnToggleSidebar) {
+      dom.btnToggleSidebar.classList.toggle('is-collapsed', collapsed);
+      dom.btnToggleSidebar.title = collapsed ? 'Показать чаты' : 'Скрыть чаты';
+      dom.btnToggleSidebar.setAttribute('aria-label', collapsed ? 'Показать чаты' : 'Скрыть чаты');
+    }
   }
 
   function toggleSidebar() {
     if (isMobileLayout()) {
       dom.sidebar.classList.toggle('open');
+      syncSidebarToggleIcon();
       return;
     }
     state.sidebarCollapsed = !state.sidebarCollapsed;
     dom.sidebar.classList.toggle('collapsed', state.sidebarCollapsed);
+    syncSidebarToggleIcon();
     saveStore();
   }
 
@@ -2643,6 +2780,7 @@
     }
     state.sidebarCollapsed = true;
     dom.sidebar.classList.add('collapsed');
+    syncSidebarToggleIcon();
     saveStore();
   }
 
@@ -2650,8 +2788,6 @@
     state.mode = mode === 'plan' ? 'plan' : 'build';
     dom.modeBuild.classList.toggle('active', state.mode === 'build');
     dom.modePlan.classList.toggle('active', state.mode === 'plan');
-
-    dom.composerModeText.textContent = state.mode === 'plan' ? 'Plan' : 'Build';
 
     const chat = getActiveChat();
     if (chat) {
@@ -2663,19 +2799,6 @@
     saveStore();
   }
 
-  function applyTheme(theme, { persist = true } = {}) {
-    state.theme = theme === 'light' ? 'light' : 'dark';
-    document.body.classList.toggle('theme-light', state.theme === 'light');
-    if (dom.themeLabel) dom.themeLabel.textContent = state.theme === 'light' ? 'Тёмная тема' : 'Белая тема';
-    if (dom.btnTheme) dom.btnTheme.title = state.theme === 'light' ? 'Переключить на тёмную тему' : 'Переключить на белую тему';
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', state.theme === 'light' ? '#f3f3f3' : '#0b0b0b');
-    if (persist) saveStore();
-  }
-
-  function toggleTheme() {
-    applyTheme(state.theme === 'light' ? 'dark' : 'light');
-  }
 
   async function copyToClipboard(text) {
     try {
@@ -2799,11 +2922,9 @@
       dom.promptInput.focus();
     });
     dom.btnToggleSidebar.addEventListener('click', toggleSidebar);
-    if (dom.btnHideSidebar) dom.btnHideSidebar.addEventListener('click', hideSidebar);
 
     // Settings
     dom.btnOpenSettings.addEventListener('click', openSettings);
-    if (dom.modelPill) dom.modelPill.addEventListener('click', openSettings);
     if (dom.welcomeOpenSettings) dom.welcomeOpenSettings.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
     if (dom.welcomeOpenSettingsLink) dom.welcomeOpenSettingsLink.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
     dom.btnCloseSettings.addEventListener('click', closeSettings);
@@ -2913,6 +3034,17 @@
 
     // Composer
     dom.btnSend.addEventListener('click', sendCurrentMessage);
+    if (dom.composerModelSelect) {
+      dom.composerModelSelect.addEventListener('change', () => {
+        const v = dom.composerModelSelect.value;
+        if (v) {
+          setModelFromComposer(v);
+        } else {
+          // restore current
+          syncComposerModelSelect();
+        }
+      });
+    }
     if (dom.btnAttach && dom.fileInput) {
       dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
       dom.fileInput.addEventListener('change', onFilesSelected);
@@ -2951,9 +3083,8 @@
       });
     }
 
-    // Background / theme
+    // Background
     dom.btnCycleBg.addEventListener('click', cycleBackground);
-    if (dom.btnTheme) dom.btnTheme.addEventListener('click', toggleTheme);
 
     // Global click delegation
     document.addEventListener('click', handleGlobalClick);
@@ -2974,14 +3105,15 @@
     loadStore();
     bindEvents();
     applySettingsToUI();
-    applyTheme(state.theme || 'dark', { persist: false });
     setMode(state.mode || 'build');
     renderProjectSelect();
     renderAttachments();
+    refreshModelsForCurrentProvider({ silent: true }).catch(() => {});
 
     if (state.sidebarCollapsed) {
       dom.sidebar.classList.add('collapsed');
     }
+    syncSidebarToggleIcon();
 
     // Ensure there's at least one chat
     if (state.chats.length === 0) {
@@ -3015,7 +3147,7 @@
     }, 300);
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.0 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.1 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   if (document.readyState === 'loading') {
