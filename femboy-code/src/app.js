@@ -15,9 +15,16 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.openai.com/v1',
       defaultModel: 'gpt-4o-mini',
-      models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'o4-mini', 'o3-mini'],
+      models: [
+        'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano',
+        'gpt-4o', 'gpt-4o-mini',
+        'gpt-4-turbo', 'gpt-4',
+        'o1', 'o1-mini', 'o1-pro',
+        'o3', 'o3-mini', 'o4-mini',
+        'gpt-3.5-turbo'
+      ],
       placeholder: 'sk-...',
-      note: 'Официальный OpenAI API.'
+      note: 'Официальный OpenAI API. Можно загрузить актуальный список моделей кнопкой ниже.'
     },
     {
       id: 'openrouter',
@@ -25,9 +32,19 @@
       type: 'openai-compatible',
       baseUrl: 'https://openrouter.ai/api/v1',
       defaultModel: 'openai/gpt-4o-mini',
-      models: ['openai/gpt-4o-mini', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-pro', 'deepseek/deepseek-chat-v3-0324', 'meta-llama/llama-3.1-70b-instruct'],
+      models: [
+        'openai/gpt-4o-mini', 'openai/gpt-4o', 'openai/gpt-4.1', 'openai/gpt-4.1-mini',
+        'anthropic/claude-3.5-sonnet', 'anthropic/claude-3.7-sonnet', 'anthropic/claude-sonnet-4', 'anthropic/claude-opus-4',
+        'google/gemini-2.0-flash-001', 'google/gemini-2.5-pro-preview', 'google/gemini-2.5-flash-preview',
+        'deepseek/deepseek-chat', 'deepseek/deepseek-r1',
+        'meta-llama/llama-3.3-70b-instruct', 'meta-llama/llama-3.1-405b-instruct',
+        'mistralai/mistral-large', 'mistralai/codestral-2501',
+        'qwen/qwen-2.5-coder-32b-instruct', 'qwen/qwen-2.5-72b-instruct',
+        'x-ai/grok-3-beta', 'x-ai/grok-3-mini-beta',
+        'cohere/command-r-plus', 'perplexity/sonar-pro'
+      ],
       placeholder: 'sk-or-...',
-      note: 'Один ключ для множества моделей (OpenAI, Claude, Gemini, DeepSeek и др.).'
+      note: 'OpenRouter: много провайдеров и моделей через один ключ. Нажми «Загрузить модели» для полного списка.'
     },
     {
       id: 'anthropic',
@@ -35,9 +52,22 @@
       type: 'anthropic',
       baseUrl: 'https://api.anthropic.com/v1',
       defaultModel: 'claude-sonnet-4-20250514',
-      models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest', 'claude-3-opus-latest'],
+      models: [
+        'claude-sonnet-4-20250514',
+        'claude-opus-4-20250514',
+        'claude-3-7-sonnet-latest',
+        'claude-3-7-sonnet-20250219',
+        'claude-3-5-sonnet-latest',
+        'claude-3-5-sonnet-20241022',
+        'claude-3-5-haiku-latest',
+        'claude-3-5-haiku-20241022',
+        'claude-3-opus-latest',
+        'claude-3-opus-20240229',
+        'claude-3-sonnet-20240229',
+        'claude-3-haiku-20240307'
+      ],
       placeholder: 'sk-ant-...',
-      note: 'Нативный Anthropic Messages API (Claude).'
+      note: 'Нативный Anthropic Messages API. Кнопка «Загрузить модели» подтянет доступные модели.'
     },
     {
       id: 'gemini',
@@ -45,9 +75,22 @@
       type: 'openai-compatible',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
       defaultModel: 'gemini-2.0-flash',
-      models: ['gemini-2.0-flash', 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-1.5-pro'],
+      models: [
+        'gemini-2.5-pro-preview-06-05',
+        'gemini-2.5-flash-preview-05-20',
+        'gemini-2.0-flash',
+        'gemini-2.0-flash-lite',
+        'gemini-1.5-pro',
+        'gemini-1.5-pro-latest',
+        'gemini-1.5-flash',
+        'gemini-1.5-flash-latest',
+        'gemini-1.5-flash-8b',
+        'gemma-3-27b-it',
+        'gemma-3-12b-it',
+        'gemma-3-4b-it'
+      ],
       placeholder: 'AIza...',
-      note: 'Gemini через OpenAI-compatible endpoint.'
+      note: 'Gemini через OpenAI-compatible endpoint. Можно загрузить полный список моделей.'
     },
     {
       id: 'deepseek',
@@ -55,9 +98,13 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.deepseek.com/v1',
       defaultModel: 'deepseek-chat',
-      models: ['deepseek-chat', 'deepseek-reasoner'],
+      models: [
+        'deepseek-chat',
+        'deepseek-reasoner',
+        'deepseek-coder'
+      ],
       placeholder: 'sk-...',
-      note: 'DeepSeek API (chat/reasoner).'
+      note: 'DeepSeek API. Кнопка «Загрузить модели» подтянет актуальный список.'
     },
     {
       id: 'groq',
@@ -65,19 +112,41 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.groq.com/openai/v1',
       defaultModel: 'llama-3.3-70b-versatile',
-      models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'gemma2-9b-it', 'mixtral-8x7b-32768'],
+      models: [
+        'llama-3.3-70b-versatile',
+        'llama-3.1-8b-instant',
+        'llama-3.1-70b-versatile',
+        'llama3-70b-8192',
+        'llama3-8b-8192',
+        'mixtral-8x7b-32768',
+        'gemma2-9b-it',
+        'deepseek-r1-distill-llama-70b',
+        'deepseek-r1-distill-qwen-32b',
+        'qwen-qwq-32b'
+      ],
       placeholder: 'gsk_...',
-      note: 'Быстрый inference на Groq.'
+      note: 'Groq (быстрый inference). Можно загрузить полный список моделей.'
     },
     {
       id: 'mistral',
       name: 'Mistral',
       type: 'openai-compatible',
       baseUrl: 'https://api.mistral.ai/v1',
-      defaultModel: 'mistral-small-latest',
-      models: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest', 'codestral-latest', 'pixtral-large-latest'],
+      defaultModel: 'mistral-large-latest',
+      models: [
+        'mistral-large-latest',
+        'mistral-medium-latest',
+        'mistral-small-latest',
+        'codestral-latest',
+        'pixtral-large-latest',
+        'ministral-8b-latest',
+        'ministral-3b-latest',
+        'open-mistral-nemo',
+        'open-codestral-mamba',
+        'mistral-saba-latest'
+      ],
       placeholder: '...',
-      note: 'Mistral AI API.'
+      note: 'Mistral AI. Можно загрузить полный список моделей.'
     },
     {
       id: 'xai',
@@ -85,9 +154,19 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.x.ai/v1',
       defaultModel: 'grok-2-latest',
-      models: ['grok-2-latest', 'grok-2-mini', 'grok-beta'],
+      models: [
+        'grok-3-beta',
+        'grok-3-fast-beta',
+        'grok-3-mini-beta',
+        'grok-3-mini-fast-beta',
+        'grok-2-latest',
+        'grok-2-1212',
+        'grok-2-vision-1212',
+        'grok-beta',
+        'grok-vision-beta'
+      ],
       placeholder: 'xai-...',
-      note: 'xAI Grok API.'
+      note: 'xAI Grok. Можно загрузить полный список моделей.'
     },
     {
       id: 'together',
@@ -95,9 +174,20 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.together.xyz/v1',
       defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-      models: ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-Coder-32B-Instruct', 'deepseek-ai/DeepSeek-V3'],
+      models: [
+        'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+        'meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo',
+        'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo',
+        'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
+        'deepseek-ai/DeepSeek-V3',
+        'deepseek-ai/DeepSeek-R1',
+        'Qwen/Qwen2.5-Coder-32B-Instruct',
+        'Qwen/Qwen2.5-72B-Instruct-Turbo',
+        'mistralai/Mixtral-8x7B-Instruct-v0.1',
+        'google/gemma-2-27b-it'
+      ],
       placeholder: '...',
-      note: 'Together AI (open models).'
+      note: 'Together AI. Нажми «Загрузить модели» для полного списка.'
     },
     {
       id: 'fireworks',
@@ -105,9 +195,18 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.fireworks.ai/inference/v1',
       defaultModel: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
-      models: ['accounts/fireworks/models/llama-v3p3-70b-instruct', 'accounts/fireworks/models/deepseek-v3'],
+      models: [
+        'accounts/fireworks/models/llama-v3p3-70b-instruct',
+        'accounts/fireworks/models/llama-v3p1-405b-instruct',
+        'accounts/fireworks/models/llama-v3p1-70b-instruct',
+        'accounts/fireworks/models/llama-v3p1-8b-instruct',
+        'accounts/fireworks/models/deepseek-v3',
+        'accounts/fireworks/models/deepseek-r1',
+        'accounts/fireworks/models/qwen2p5-coder-32b-instruct',
+        'accounts/fireworks/models/mixtral-8x22b-instruct'
+      ],
       placeholder: '...',
-      note: 'Fireworks AI inference.'
+      note: 'Fireworks AI. Можно загрузить полный список моделей.'
     },
     {
       id: 'perplexity',
@@ -115,9 +214,15 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.perplexity.ai',
       defaultModel: 'sonar',
-      models: ['sonar', 'sonar-pro', 'sonar-reasoning'],
+      models: [
+        'sonar',
+        'sonar-pro',
+        'sonar-reasoning',
+        'sonar-reasoning-pro',
+        'sonar-deep-research'
+      ],
       placeholder: 'pplx-...',
-      note: 'Perplexity API (online models).'
+      note: 'Perplexity API (online-модели).'
     },
     {
       id: 'cohere',
@@ -125,9 +230,17 @@
       type: 'openai-compatible',
       baseUrl: 'https://api.cohere.ai/compatibility/v1',
       defaultModel: 'command-r-plus',
-      models: ['command-r-plus', 'command-r', 'command-a-03-2025'],
+      models: [
+        'command-a-03-2025',
+        'command-r-plus',
+        'command-r-plus-08-2024',
+        'command-r',
+        'command-r-08-2024',
+        'command-r7b-12-2024',
+        'command-light'
+      ],
       placeholder: '...',
-      note: 'Cohere compatibility endpoint.'
+      note: 'Cohere compatibility endpoint. Можно загрузить полный список моделей.'
     },
     {
       id: 'ollama',
@@ -135,9 +248,14 @@
       type: 'openai-compatible',
       baseUrl: 'http://localhost:11434/v1',
       defaultModel: 'llama3.1',
-      models: ['llama3.1', 'qwen2.5-coder', 'deepseek-coder-v2', 'mistral', 'phi4'],
+      models: [
+        'llama3.1', 'llama3.2', 'llama3.3',
+        'qwen2.5-coder', 'qwen2.5', 'qwen3',
+        'deepseek-r1', 'deepseek-coder-v2',
+        'mistral', 'mixtral', 'phi4', 'gemma2', 'codellama'
+      ],
       placeholder: '(не нужен)',
-      note: 'Локальный Ollama. Запусти Ollama и скачай модель.'
+      note: 'Локальный Ollama. Нажми «Загрузить модели», чтобы увидеть установленные локально.'
     },
     {
       id: 'lmstudio',
@@ -147,7 +265,7 @@
       defaultModel: 'local-model',
       models: ['local-model'],
       placeholder: '(не нужен)',
-      note: 'Локальный LM Studio server.'
+      note: 'Локальный LM Studio server. Нажми «Загрузить модели» после запуска сервера.'
     },
     {
       id: 'custom',
@@ -157,7 +275,7 @@
       defaultModel: '',
       models: [],
       placeholder: 'sk-...',
-      note: 'Любой OpenAI-compatible endpoint.'
+      note: 'Любой OpenAI-compatible endpoint. Укажи Base URL и нажми «Загрузить модели».'
     }
   ];
 
@@ -220,7 +338,9 @@
     abortRequested: false,
     backgrounds: [],
     activeBgIndex: 0,
-    bgLayerA: true
+    bgLayerA: true,
+    sidebarCollapsed: false,
+    chatSearch: ''
   };
 
   // --------------------------------------------------
@@ -243,6 +363,7 @@
 
     // main top
     btnToggleSidebar: $('btnToggleSidebar'),
+    btnHideSidebar: $('btnHideSidebar'),
     sidebar: $('sidebar'),
     chatTitle: $('chatTitle'),
     chatSubtitle: $('chatSubtitle'),
@@ -251,7 +372,6 @@
     modelPill: $('modelPill'),
     modelPillDot: $('modelPillDot'),
     modelPillText: $('modelPillText'),
-    btnClearChat: $('btnClearChat'),
 
     // messages
     messages: $('messages'),
@@ -282,11 +402,16 @@
     settingBaseUrl: $('settingBaseUrl'),
     settingApiKey: $('settingApiKey'),
     settingModel: $('settingModel'),
-    modelSuggestions: $('modelSuggestions'),
+    settingModelSelect: $('settingModelSelect'),
+    btnLoadModels: $('btnLoadModels'),
+    modelHint: $('modelHint'),
     settingTemp: $('settingTemp'),
     settingSystem: $('settingSystem'),
     tempValue: $('tempValue'),
     btnToggleKey: $('btnToggleKey'),
+
+    // sidebar extras
+    chatSearch: $('chatSearch'),
 
     // misc
     toast: $('toast'),
@@ -415,6 +540,9 @@
         if (typeof parsed.activeBgIndex === 'number') {
           state.activeBgIndex = parsed.activeBgIndex;
         }
+        if (typeof parsed.sidebarCollapsed === 'boolean') {
+          state.sidebarCollapsed = parsed.sidebarCollapsed;
+        }
       }
     } catch (e) {
       console.warn('Failed to load store:', e);
@@ -428,7 +556,8 @@
         chats: state.chats,
         activeChatId: state.activeChatId,
         mode: state.mode,
-        activeBgIndex: state.activeBgIndex
+        activeBgIndex: state.activeBgIndex,
+        sidebarCollapsed: state.sidebarCollapsed
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (e) {
@@ -548,18 +677,47 @@
     html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_m, idx) => {
       const block = codeBlocks[Number(idx)];
       if (!block) return '';
-      const langLabel = block.lang ? escapeHtml(block.lang) : 'code';
+      const rawLang = String(block.lang || '').trim();
+      // Support "lang:filename" or "filename.ext"
+      let langLabel = rawLang || 'code';
+      let fileName = '';
+      if (rawLang.includes(':')) {
+        const parts = rawLang.split(':');
+        langLabel = parts[0] || 'code';
+        fileName = parts.slice(1).join(':');
+      } else if (rawLang.includes('/') || rawLang.includes('\\') || /\.[a-z0-9]+$/i.test(rawLang)) {
+        // looks like a filename
+        fileName = rawLang;
+        const ext = rawLang.split('.').pop().toLowerCase();
+        langLabel = ext || rawLang;
+      }
+
+      const safeLang = escapeHtml(langLabel);
+      const safeFile = escapeHtml(fileName);
       const codeHtml = escapeHtml(block.code);
+      const isDiff = langLabel.toLowerCase() === 'diff';
+
+      // Render diff lines with classes
+      let innerCode = codeHtml;
+      if (isDiff) {
+        innerCode = codeHtml.split('\n').map(line => {
+          if (line.startsWith('+') && !line.startsWith('+++')) return `<span class="diff-line diff-add">${line}</span>`;
+          if (line.startsWith('-') && !line.startsWith('---')) return `<span class="diff-line diff-del">${line}</span>`;
+          if (line.startsWith('@@')) return `<span class="diff-line diff-hunk">${line}</span>`;
+          return `<span class="diff-line">${line}</span>`;
+        }).join('\n');
+      }
+
       return (
-        `<div class="code-block" data-lang="${escapeHtml(block.lang || '')}">` +
+        `<div class="code-block${isDiff ? ' is-diff' : ''}" data-lang="${escapeHtml(rawLang || '')}">` +
           `<div class="code-block-header">` +
-            `<span class="code-lang">${langLabel}</span>` +
+            `<span class="code-lang">${safeFile ? `${safeFile}` : safeLang}</span>` +
             `<button class="code-copy" type="button" data-copy-code="true">` +
               `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="vertical-align:-2px"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/></svg>` +
               `<span>Копировать</span>` +
             `</button>` +
           `</div>` +
-          `<pre><code>${codeHtml}</code></pre>` +
+          `<pre><code>${innerCode}</code></pre>` +
         `</div>`
       );
     });
@@ -576,21 +734,34 @@
     if (state.chats.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'chat-list-empty';
-      empty.textContent = 'Пока пусто. Создай новый чат и начни магию ✦';
+      empty.textContent = 'Пока пусто. Создай новый чат.';
       dom.chatList.appendChild(empty);
       dom.chatCount.textContent = '0';
       return;
     }
 
+    const q = String(state.chatSearch || '').trim().toLowerCase();
     const sorted = [...state.chats].sort((a, b) => {
       const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
       const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
       return tb - ta;
     });
 
+    const filtered = q
+      ? sorted.filter(c => String(c.title || '').toLowerCase().includes(q))
+      : sorted;
+
     dom.chatCount.textContent = String(sorted.length);
 
-    for (const chat of sorted) {
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'chat-list-empty';
+      empty.textContent = 'Ничего не найдено.';
+      dom.chatList.appendChild(empty);
+      return;
+    }
+
+    for (const chat of filtered) {
       const item = document.createElement('div');
       item.className = 'chat-item' + (chat.id === state.activeChatId ? ' active' : '');
       item.dataset.chatId = chat.id;
@@ -675,6 +846,42 @@
     scrollMessagesToBottom(false);
   }
 
+  function extractThinkTags(text) {
+    const src = String(text || '');
+    let reasoning = '';
+    let visible = src;
+    // Closed <think>...</think>
+    const closed = src.match(/<think>([\s\S]*?)<\/think>/i);
+    if (closed) {
+      reasoning = closed[1].trim();
+      visible = src.replace(/<think>[\s\S]*?<\/think>/ig, '').trim();
+      return { reasoning, visible };
+    }
+    // Unclosed <think>... (streaming)
+    const openIdx = src.toLowerCase().indexOf('<think>');
+    if (openIdx !== -1) {
+      reasoning = src.slice(openIdx + 7).trim();
+      visible = src.slice(0, openIdx).trim();
+      return { reasoning, visible };
+    }
+    return { reasoning: '', visible: src };
+  }
+
+  function renderReasoningBlock(reasoning, isStreaming) {
+    const text = String(reasoning || '').trim();
+    if (!text) return '';
+    const openAttr = isStreaming ? ' open' : '';
+    return `
+      <details class="reasoning-block"${openAttr}>
+        <summary class="reasoning-summary">
+          <span class="reasoning-summary-icon">◇</span>
+          <span>${isStreaming ? 'Размышление...' : 'Размышление'}</span>
+        </summary>
+        <div class="reasoning-content">${escapeHtml(text).replace(/\n/g, '<br />')}</div>
+      </details>
+    `;
+  }
+
   function createMessageElement(msg) {
     const el = document.createElement('div');
     el.className = `message ${msg.role === 'user' ? 'user' : 'assistant'}${msg.error ? ' error' : ''}`;
@@ -682,7 +889,7 @@
 
     const avatar = document.createElement('div');
     avatar.className = 'message-avatar';
-    avatar.textContent = msg.role === 'user' ? 'You' : 'FC';
+    avatar.textContent = msg.role === 'user' ? 'Ты' : 'FC';
 
     const body = document.createElement('div');
     body.className = 'message-body';
@@ -704,28 +911,45 @@
     const bubble = document.createElement('div');
     bubble.className = 'message-bubble';
 
-    if (msg.pending && !msg.content) {
+    if (msg.pending && !msg.content && !msg.reasoning) {
       bubble.innerHTML = `
         <div class="typing-indicator" aria-label="Печатает">
           <span></span><span></span><span></span>
         </div>
       `;
     } else if (msg.role === 'user') {
-      // User messages: plain text with line breaks
       bubble.innerHTML = `<div class="markdown-body">${escapeHtml(msg.content || '').replace(/\n/g, '<br />')}</div>`;
     } else {
-      bubble.innerHTML = `<div class="markdown-body">${renderMarkdown(msg.content || '')}</div>`;
+      let reasoning = msg.reasoning || '';
+      let visible = msg.content || '';
+      if (!reasoning) {
+        const extracted = extractThinkTags(visible);
+        if (extracted.reasoning) {
+          reasoning = extracted.reasoning;
+          visible = extracted.visible;
+        }
+      } else {
+        // content may still contain think tags
+        const extracted = extractThinkTags(visible);
+        if (extracted.reasoning && !reasoning) reasoning = extracted.reasoning;
+        visible = extracted.visible;
+      }
+      const isStreamingThinking = !!msg.pending && !!reasoning && !visible;
+      const reasoningHtml = renderReasoningBlock(reasoning, isStreamingThinking);
+      const contentHtml = visible
+        ? `<div class="markdown-body">${renderMarkdown(visible)}</div>`
+        : (msg.pending ? `<div class="typing-indicator" aria-label="Печатает"><span></span><span></span><span></span></div>` : '');
+      bubble.innerHTML = `${reasoningHtml}${contentHtml}`;
     }
 
     body.appendChild(meta);
     body.appendChild(bubble);
     el.appendChild(avatar);
     el.appendChild(body);
-
     return el;
   }
 
-  function updateMessageElement(messageId, content, { pending = false, error = false } = {}) {
+  function updateMessageElement(messageId, content, { pending = false, error = false, reasoning = '' } = {}) {
     const el = dom.messageList.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
     if (!el) return;
 
@@ -735,7 +959,20 @@
     const bubble = el.querySelector('.message-bubble');
     if (!bubble) return;
 
-    if (pending && !content) {
+    let visible = content || '';
+    let reason = reasoning || '';
+    if (!reason) {
+      const extracted = extractThinkTags(visible);
+      if (extracted.reasoning) {
+        reason = extracted.reasoning;
+        visible = extracted.visible;
+      }
+    } else {
+      const extracted = extractThinkTags(visible);
+      visible = extracted.visible;
+    }
+
+    if (pending && !visible && !reason) {
       bubble.innerHTML = `
         <div class="typing-indicator" aria-label="Печатает">
           <span></span><span></span><span></span>
@@ -744,7 +981,12 @@
       return;
     }
 
-    bubble.innerHTML = `<div class="markdown-body">${renderMarkdown(content || '')}</div>`;
+    const reasoningHtml = renderReasoningBlock(reason, !!pending && !!reason && !visible);
+    const contentHtml = visible
+      ? `<div class="markdown-body">${renderMarkdown(visible)}</div>`
+      : (reason ? `<div class="typing-indicator" aria-label="Печатает"><span></span><span></span><span></span></div>` : '');
+
+    bubble.innerHTML = `${reasoningHtml}${contentHtml}`;
   }
 
   // --------------------------------------------------
@@ -868,14 +1110,27 @@
     }
   }
 
-  function setModelSuggestions(providerId) {
+  function setModelSuggestions(providerId, extraModels = []) {
     const provider = getProviderById(providerId);
-    dom.modelSuggestions.innerHTML = '';
-    for (const m of (provider.models || [])) {
+    const models = [...new Set([...(provider.models || []), ...(extraModels || [])])].filter(Boolean);
+    dom.settingModelSelect.innerHTML = '';
+
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = models.length ? '— Выбрать модель —' : '— Нет списка (впиши вручную) —';
+    dom.settingModelSelect.appendChild(placeholder);
+
+    for (const m of models) {
       const opt = document.createElement('option');
       opt.value = m;
-      dom.modelSuggestions.appendChild(opt);
+      opt.textContent = m;
+      dom.settingModelSelect.appendChild(opt);
     }
+
+    // Also update datalist-like hint
+    dom.modelHint.textContent = models.length
+      ? `Доступно в списке: ${models.length}. Можно выбрать или вписать вручную.`
+      : 'Список моделей пуст — впиши модель вручную или нажми «Загрузить модели».';
   }
 
   function updateProviderHint(providerId) {
@@ -885,11 +1140,10 @@
     dom.settingApiKey.placeholder = p.placeholder || 'API key';
   }
 
-  function selectProvider(providerId, { applyPreset = false } = {}) {
+  function selectProvider(providerId, { applyPreset = false, keepModel = false } = {}) {
     const provider = getProviderById(providerId);
     dom.settingProvider.value = provider.id;
 
-    // Update chips active state
     dom.providerStrip.querySelectorAll('.provider-chip').forEach(chip => {
       chip.classList.toggle('active', chip.dataset.providerId === provider.id);
     });
@@ -901,10 +1155,12 @@
       if (provider.baseUrl) dom.settingBaseUrl.value = provider.baseUrl;
       else if (provider.id === 'custom') dom.settingBaseUrl.value = '';
 
-      if (provider.defaultModel) {
-        dom.settingModel.value = provider.defaultModel;
-      } else if (provider.id === 'custom') {
-        // keep current model
+      if (!keepModel) {
+        if (provider.defaultModel) {
+          dom.settingModel.value = provider.defaultModel;
+        } else if (provider.id === 'custom' && !dom.settingModel.value.trim()) {
+          dom.settingModel.value = '';
+        }
       }
 
       // For local providers, API key isn't required
@@ -912,6 +1168,26 @@
         dom.settingApiKey.placeholder = '(не нужен)';
       }
     }
+
+    // Sync select to current model value
+    syncModelSelectToInput();
+  }
+
+  function syncModelSelectToInput() {
+    const val = dom.settingModel.value.trim();
+    if (!val) {
+      dom.settingModelSelect.value = '';
+      return;
+    }
+    const has = Array.from(dom.settingModelSelect.options).some(o => o.value === val);
+    if (!has && val) {
+      // Add current value as a temporary option so it shows up
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = `${val} (текущая)`;
+      dom.settingModelSelect.appendChild(opt);
+    }
+    dom.settingModelSelect.value = val;
   }
 
   function openSettings() {
@@ -932,6 +1208,7 @@
     dom.settingBaseUrl.value = state.settings.baseUrl || getProviderById(providerId).baseUrl || '';
     dom.settingModel.value = state.settings.model || getProviderById(providerId).defaultModel || '';
     dom.settingApiKey.value = state.settings.apiKey || '';
+    syncModelSelectToInput();
 
     dom.settingsModal.classList.add('open');
   }
@@ -986,6 +1263,69 @@
     dom.modelPillText.textContent = model;
     dom.modelPillDot.classList.toggle('ready', isConfigured());
     updateWelcomeNote();
+  }
+
+  async function loadModelsFromProvider() {
+    const providerId = dom.settingProvider.value || 'custom';
+    const provider = getProviderById(providerId);
+    const baseUrl = dom.settingBaseUrl.value.trim().replace(/\/+$/, '') || provider.baseUrl;
+    const apiKey = dom.settingApiKey.value.trim();
+
+    if (!baseUrl) {
+      showToast('Сначала укажи Base URL');
+      return;
+    }
+
+    const btn = dom.btnLoadModels;
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Загружаю...';
+    dom.modelHint.textContent = 'Загружаю список моделей...';
+
+    try {
+      if (!window.femboy || !window.femboy.models || typeof window.femboy.models.list !== 'function') {
+        throw new Error('Загрузка моделей доступна только в десктопном приложении.');
+      }
+
+      const result = await window.femboy.models.list({
+        provider: provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
+        baseUrl,
+        apiKey
+      });
+
+      const models = Array.isArray(result?.models) ? result.models : [];
+      if (models.length === 0) {
+        showToast('Модели не найдены');
+        dom.modelHint.textContent = 'Провайдер не вернул список моделей. Можно вписать модель вручную.';
+        return;
+      }
+
+      // Merge with known models and repopulate
+      const merged = [...new Set([...(provider.models || []), ...models])];
+      // Rebuild select with merged list
+      dom.settingModelSelect.innerHTML = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = `— Выбрать модель (${merged.length}) —`;
+      dom.settingModelSelect.appendChild(placeholder);
+      for (const m of merged) {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        dom.settingModelSelect.appendChild(opt);
+      }
+      syncModelSelectToInput();
+      dom.modelHint.textContent = `Загружено моделей: ${models.length}. Всего в списке: ${merged.length}.`;
+      showToast(`Загружено моделей: ${models.length}`);
+    } catch (err) {
+      console.error('Failed to load models:', err);
+      const msg = (err && err.message) ? err.message : String(err);
+      dom.modelHint.textContent = `Не удалось загрузить модели: ${msg}`;
+      showToast('Не удалось загрузить модели');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
   }
 
   // --------------------------------------------------
@@ -1121,14 +1461,22 @@
       if (state.activeRequestId && data.requestId && data.requestId !== state.activeRequestId) return;
       if (!state.activeRequestId && data.requestId) state.activeRequestId = data.requestId;
       if (data.done) return;
+
       const delta = typeof data.delta === 'string' ? data.delta : '';
-      if (!delta) return;
+      const reasoning = typeof data.reasoning === 'string' ? data.reasoning : '';
+      if (!delta && !reasoning) return;
+
       receivedAny = true;
-      assistantMsg.content += delta;
+      if (reasoning) {
+        assistantMsg.reasoning = (assistantMsg.reasoning || '') + reasoning;
+      }
+      if (delta) {
+        assistantMsg.content += delta;
+      }
       assistantMsg.pending = false;
       chat.updatedAt = nowISO();
       const shouldStick = isNearBottom(dom.messages);
-      updateMessageElement(assistantMsg.id, assistantMsg.content, { pending: false, error: false });
+      updateMessageElement(assistantMsg.id, assistantMsg.content, { pending: false, error: false, reasoning: assistantMsg.reasoning || '' });
       if (shouldStick) scrollMessagesToBottom(false);
     };
 
@@ -1358,12 +1706,32 @@
   // --------------------------------------------------
   // UI ACTIONS
   // --------------------------------------------------
+  function isMobileLayout() {
+    return window.innerWidth <= 860;
+  }
+
   function closeSidebarOnMobile() {
     dom.sidebar.classList.remove('open');
   }
 
   function toggleSidebar() {
-    dom.sidebar.classList.toggle('open');
+    if (isMobileLayout()) {
+      dom.sidebar.classList.toggle('open');
+      return;
+    }
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    dom.sidebar.classList.toggle('collapsed', state.sidebarCollapsed);
+    saveStore();
+  }
+
+  function hideSidebar() {
+    if (isMobileLayout()) {
+      dom.sidebar.classList.remove('open');
+      return;
+    }
+    state.sidebarCollapsed = true;
+    dom.sidebar.classList.add('collapsed');
+    saveStore();
   }
 
   function setMode(mode) {
@@ -1503,6 +1871,7 @@
       dom.promptInput.focus();
     });
     dom.btnToggleSidebar.addEventListener('click', toggleSidebar);
+    if (dom.btnHideSidebar) dom.btnHideSidebar.addEventListener('click', hideSidebar);
 
     // Settings
     dom.btnOpenSettings.addEventListener('click', openSettings);
@@ -1540,6 +1909,19 @@
       selectProvider(dom.settingProvider.value, { applyPreset: true });
     });
 
+    // Model select -> input
+    dom.settingModelSelect.addEventListener('change', () => {
+      const val = dom.settingModelSelect.value;
+      if (val) dom.settingModel.value = val;
+    });
+
+    // Load models
+    dom.btnLoadModels.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      loadModelsFromProvider();
+    });
+
     // Toggle API key visibility
     dom.btnToggleKey.addEventListener('click', () => {
       const isPass = dom.settingApiKey.type === 'password';
@@ -1555,8 +1937,13 @@
       autoResizeTextarea();
     });
 
-    // Clear chat
-    dom.btnClearChat.addEventListener('click', clearActiveChat);
+    // Chat search
+    if (dom.chatSearch) {
+      dom.chatSearch.addEventListener('input', () => {
+        state.chatSearch = dom.chatSearch.value || '';
+        renderChatList();
+      });
+    }
 
     // Mode toggle
     dom.modeBuild.addEventListener('click', () => setMode('build'));
@@ -1585,6 +1972,10 @@
     bindEvents();
     applySettingsToUI();
     setMode(state.mode || 'build');
+
+    if (state.sidebarCollapsed) {
+      dom.sidebar.classList.add('collapsed');
+    }
 
     // Ensure there's at least one chat
     if (state.chats.length === 0) {

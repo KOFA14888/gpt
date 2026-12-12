@@ -1,7 +1,7 @@
 {
   "name": "femboy-code",
   "productName": "Femboy Code",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Femboy Code — минималистичный чёрно-белый AI-чат для кода (Electron).",
   "main": "src/main.js",
   "author": {
@@ -58,7 +58,16 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "Femboy-Code-Setup-${version}-Windows.${ext}"
+      "artifactName": "Femboy-Code-Setup-${version}-Windows.${ext}",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Femboy Code",
+      "uninstallDisplayName": "Femboy Code"
     },
     "portable": {
       "artifactName": "Femboy-Code-Portable-${version}-Windows.${ext}"

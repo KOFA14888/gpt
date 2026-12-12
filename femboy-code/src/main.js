@@ -32,6 +32,8 @@ function createWindow() {
     minWidth: 920,
     minHeight: 600,
     frame: false,
+    transparent: false,
+    roundedCorners: true,
     backgroundColor: '#0a0a0a',
     titleBarStyle: 'hidden',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
@@ -94,14 +96,12 @@ ipcMain.handle('config:set', (_e, data) => {
   return next;
 });
 
-// Open external
 ipcMain.handle('shell:openExternal', (_e, url) => {
   if (typeof url === 'string' && (url.startsWith('http:') || url.startsWith('https:'))) {
     return shell.openExternal(url);
   }
 });
 
-// List local background images from assets/backgrounds
 ipcMain.handle('backgrounds:list', () => {
   const dir = path.join(__dirname, '..', 'assets', 'backgrounds');
   try {
@@ -128,6 +128,102 @@ function detectProvider(payload) {
   return 'openai-compatible';
 }
 
+function makeHttpRequest({ urlObj, method = 'GET', headers = {}, bodyStr = null, timeoutMs = 30000 }) {
+  const isHttps = urlObj.protocol === 'https:';
+  const lib = isHttps ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = lib.request({
+      protocol: urlObj.protocol,
+      hostname: urlObj.hostname,
+      port: urlObj.port || (isHttps ? 443 : 80),
+      path: urlObj.pathname + urlObj.search,
+      method,
+      headers,
+      timeout: timeoutMs
+    }, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        data += chunk;
+        if (data.length > 5_000_000) {
+          req.destroy(new Error('Response too large'));
+        }
+      });
+      res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, data }));
+    });
+    req.on('timeout', () => req.destroy(new Error('Request timeout')));
+    req.on('error', reject);
+    if (bodyStr) req.write(bodyStr);
+    req.end();
+  });
+}
+
+function extractModelsFromResponse(parsed, provider) {
+  if (!parsed) return [];
+  let items = [];
+
+  if (Array.isArray(parsed.data)) items = parsed.data;
+  else if (Array.isArray(parsed.models)) items = parsed.models;
+  else if (Array.isArray(parsed)) items = parsed;
+
+  const names = [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      names.push(item);
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const id = item.id || item.name || item.model || item.slug;
+    if (typeof id === 'string' && id.trim()) names.push(id.trim());
+  }
+
+  // Unique + sort
+  const uniq = [...new Set(names)];
+  // Prefer shorter/clean names first? keep original order mostly but stable sort lightly
+  return uniq.sort((a, b) => a.localeCompare(b));
+}
+
+ipcMain.handle('models:list', async (_event, payload) => {
+  const provider = detectProvider(payload);
+  const baseUrl = normalizeBaseUrl(payload?.baseUrl);
+  const apiKey = String(payload?.apiKey || '').trim();
+  if (!baseUrl) throw new Error('API base URL is missing.');
+
+  let endpoint;
+  let headers = { 'Content-Type': 'application/json' };
+
+  if (provider === 'anthropic') {
+    endpoint = baseUrl.endsWith('/v1') ? baseUrl + '/models' : baseUrl + '/v1/models';
+    // ensure we don't double /v1/v1
+    endpoint = endpoint.replace(/\/v1\/v1\//g, '/v1/');
+    headers['x-api-key'] = apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+  } else {
+    const base = baseUrl;
+    // For Gemini OpenAI-compatible, /models works at same base
+    if (base.endsWith('/v1')) endpoint = base + '/models';
+    else endpoint = base + '/models';
+    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+  }
+
+  const urlObj = new URL(endpoint);
+  const res = await makeHttpRequest({ urlObj, method: 'GET', headers, timeoutMs: 20000 });
+
+  if (res.status >= 400) {
+    let msg = res.data;
+    try { const p = JSON.parse(res.data); msg = p?.error?.message || p?.message || msg; } catch {}
+    throw new Error(`Models request failed (${res.status}): ${String(msg).slice(0, 400)}`);
+  }
+
+  let parsed = null;
+  try { parsed = JSON.parse(res.data); } catch {
+    throw new Error('Не удалось разобрать список моделей (ответ не JSON).');
+  }
+
+  const models = extractModelsFromResponse(parsed, provider);
+  return { ok: true, models };
+});
+
 function buildRequestOptions(payload) {
   const provider = detectProvider(payload);
   const baseUrl = normalizeBaseUrl(payload?.baseUrl);
@@ -142,10 +238,9 @@ function buildRequestOptions(payload) {
   if (!model) throw new Error('Model is missing.');
 
   if (provider === 'anthropic') {
-    // Anthropic Messages API
     let endpoint = baseUrl;
     if (endpoint.endsWith('/messages')) {
-      // full endpoint already
+      // ok
     } else if (endpoint.endsWith('/v1')) {
       endpoint = endpoint + '/messages';
     } else {
@@ -167,7 +262,6 @@ function buildRequestOptions(payload) {
       }
     }
 
-    // Anthropic requires at least one message; also ensure alternation starts properly.
     if (outMessages.length === 0) {
       throw new Error('No messages to send.');
     }
@@ -175,7 +269,7 @@ function buildRequestOptions(payload) {
     const body = {
       model,
       messages: outMessages,
-      max_tokens: 4096,
+      max_tokens: 8192,
       temperature,
       stream
     };
@@ -194,7 +288,7 @@ function buildRequestOptions(payload) {
   // OpenAI-compatible
   let endpoint = baseUrl;
   if (endpoint.endsWith('/chat/completions')) {
-    // already full
+    // ok
   } else {
     endpoint = endpoint + '/chat/completions';
   }
@@ -236,13 +330,13 @@ function requestChatCompletion(event, payload) {
     }, (res) => {
       let buffer = '';
       let fullText = '';
+      let fullReasoning = '';
       let errorBody = '';
       const status = res.statusCode || 0;
       const contentType = String(res.headers['content-type'] || '').toLowerCase();
 
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
-        // If it's clearly an error JSON response (non-200), accumulate for message.
         if (status >= 400 && !contentType.includes('text/event-stream')) {
           errorBody += chunk;
           if (errorBody.length > 8000) errorBody = errorBody.slice(0, 8000);
@@ -250,8 +344,6 @@ function requestChatCompletion(event, payload) {
         }
 
         buffer += chunk;
-
-        // SSE parsing
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
         for (const line of lines) {
@@ -264,15 +356,24 @@ function requestChatCompletion(event, payload) {
             const parsed = JSON.parse(data);
 
             // OpenAI-compatible delta
-            const delta = parsed?.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              fullText += delta;
-              event.sender.send('chat:chunk', { requestId, delta, done: false });
-              continue;
+            const choice = parsed?.choices?.[0];
+            const deltaObj = choice?.delta || null;
+            if (deltaObj && typeof deltaObj === 'object') {
+              const reasoning = deltaObj.reasoning_content || deltaObj.reasoning || deltaObj.thinking;
+              if (typeof reasoning === 'string' && reasoning.length > 0) {
+                fullReasoning += reasoning;
+                event.sender.send('chat:chunk', { requestId, reasoning, done: false });
+              }
+              const delta = deltaObj.content;
+              if (typeof delta === 'string' && delta.length > 0) {
+                fullText += delta;
+                event.sender.send('chat:chunk', { requestId, delta, done: false });
+              }
+              if (typeof delta === 'string' || typeof reasoning === 'string') continue;
             }
 
             // OpenAI-compatible full message
-            const msg = parsed?.choices?.[0]?.message?.content;
+            const msg = choice?.message?.content;
             if (typeof msg === 'string' && msg.length > 0 && fullText.length === 0) {
               fullText = msg;
               event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
@@ -281,15 +382,25 @@ function requestChatCompletion(event, payload) {
 
             // Anthropic content_block_delta
             if (parsed?.type === 'content_block_delta') {
-              const t = parsed?.delta?.text;
-              if (typeof t === 'string' && t.length > 0) {
-                fullText += t;
-                event.sender.send('chat:chunk', { requestId, delta: t, done: false });
+              const d = parsed?.delta || {};
+              if (d.type === 'thinking_delta' && typeof d.thinking === 'string') {
+                fullReasoning += d.thinking;
+                event.sender.send('chat:chunk', { requestId, reasoning: d.thinking, done: false });
+                continue;
               }
-              continue;
+              if (d.type === 'text_delta' && typeof d.text === 'string') {
+                fullText += d.text;
+                event.sender.send('chat:chunk', { requestId, delta: d.text, done: false });
+                continue;
+              }
+              if (typeof d.text === 'string' && d.text) {
+                fullText += d.text;
+                event.sender.send('chat:chunk', { requestId, delta: d.text, done: false });
+                continue;
+              }
             }
 
-            // Anthropic error inside stream
+            // Anthropic message delta / errors
             if (parsed?.type === 'error') {
               const m = parsed?.error?.message || parsed?.message || 'Anthropic stream error';
               errorBody = m;
@@ -301,7 +412,6 @@ function requestChatCompletion(event, payload) {
       });
 
       res.on('end', () => {
-        // Flush remaining buffer
         if (buffer.trim()) {
           const trimmed = buffer.trim();
           if (trimmed.startsWith('data:')) {
@@ -312,7 +422,7 @@ function requestChatCompletion(event, payload) {
                 const delta =
                   parsed?.choices?.[0]?.delta?.content ||
                   parsed?.choices?.[0]?.message?.content ||
-                  (parsed?.type === 'content_block_delta' ? parsed?.delta?.text : null) ||
+                  (parsed?.type === 'content_block_delta' ? (parsed?.delta?.text || parsed?.delta?.thinking) : null) ||
                   (Array.isArray(parsed?.content) ? parsed.content.map(c => c?.text || '').join('') : null);
                 if (typeof delta === 'string' && delta.length > 0) {
                   fullText += delta;
@@ -321,7 +431,6 @@ function requestChatCompletion(event, payload) {
               } catch { /* ignore */ }
             }
           } else {
-            // Maybe a plain JSON response (non-streaming or error)
             try {
               const parsed = JSON.parse(trimmed);
               if (status >= 400) {
@@ -329,18 +438,18 @@ function requestChatCompletion(event, payload) {
                 reject(new Error(`API error (${status}): ${errMsg}`));
                 return;
               }
-              // OpenAI non-streaming
               const msg = parsed?.choices?.[0]?.message?.content;
               if (typeof msg === 'string' && fullText.length === 0) {
                 fullText = msg;
                 event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
               }
-              // Anthropic non-streaming
               if (!msg && Array.isArray(parsed?.content) && fullText.length === 0) {
-                const text = parsed.content
-                  .filter(p => p && p.type === 'text' && typeof p.text === 'string')
-                  .map(p => p.text)
-                  .join('');
+                const text = parsed.content.filter(p => p && p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('');
+                const thinking = parsed.content.filter(p => p && p.type === 'thinking' && typeof p.thinking === 'string').map(p => p.thinking).join('');
+                if (thinking) {
+                  fullReasoning += thinking;
+                  event.sender.send('chat:chunk', { requestId, reasoning: thinking, done: false });
+                }
                 if (text) {
                   fullText = text;
                   event.sender.send('chat:chunk', { requestId, delta: text, done: false });
@@ -365,15 +474,12 @@ function requestChatCompletion(event, payload) {
           return;
         }
 
-        event.sender.send('chat:chunk', { requestId, delta: '', done: true });
-        resolve({ requestId, ok: true, status, text: fullText, provider });
+        event.sender.send('chat:chunk', { requestId, delta: '', reasoning: '', done: true });
+        resolve({ requestId, ok: true, status, text: fullText, reasoning: fullReasoning, provider });
       });
     });
 
-    req.on('error', (err) => {
-      reject(err);
-    });
-
+    req.on('error', (err) => reject(err));
     req.write(bodyStr);
     req.end();
   });

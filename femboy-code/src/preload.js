@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('femboy', {
   backgrounds: {
     list: () => ipcRenderer.invoke('backgrounds:list')
   },
+  models: {
+    list: (payload) => ipcRenderer.invoke('models:list', payload)
+  },
   chat: {
     request: (payload) => ipcRenderer.invoke('chat:request', payload),
     onChunk: (callback) => {
