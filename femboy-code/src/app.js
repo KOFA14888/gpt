@@ -524,7 +524,11 @@
   }
 
   function setStatus(text) {
-    dom.statusText.textContent = text;
+    if (typeof setStatusAnimated === 'function') {
+      setStatusAnimated(text);
+    } else if (dom.statusText) {
+      dom.statusText.textContent = text;
+    }
   }
 
   function updateCharCount() {
@@ -674,7 +678,7 @@
         lang: (lang || '').trim(),
         code: code.replace(/\n$/, '')
       });
-      return `\n\n@@CODEBLOCK_${index}@@\n\n`;
+      return `\n\n@@CODEBLOCK${index}@@\n\n`;
     });
 
     // Escape HTML
@@ -685,7 +689,7 @@
     html = html.replace(/`([^`\n]+?)`/g, (_m, code) => {
       const idx = inlineCodes.length;
       inlineCodes.push(code);
-      return `@@INLINECODE_${idx}@@`;
+      return `@@INLINECODE${idx}@@`;
     });
 
     // Headings
@@ -749,7 +753,7 @@
     // Split by double newlines into blocks, but keep block elements intact
     const blocks = html.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
     html = blocks.map(block => {
-      if (/^@@CODEBLOCK_\d+@@$/.test(block)) return block;
+      if (/^@@CODEBLOCK\d+@@$/.test(block)) return block;
       if (/^<(h\d|ul|ol|li|blockquote|hr|pre|table|div)/i.test(block)) return block;
       // Single line breaks inside paragraph
       const withBreaks = block.replace(/\n/g, '<br />');
@@ -757,13 +761,13 @@
     }).join('\n');
 
     // Restore inline code
-    html = html.replace(/@@INLINECODE_(\d+)@@/g, (_m, idx) => {
+    html = html.replace(/@@INLINECODE(\d+)@@/g, (_m, idx) => {
       const code = inlineCodes[Number(idx)] ?? '';
       return `<code>${code}</code>`;
     });
 
     // Restore code blocks
-    html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_m, idx) => {
+    html = html.replace(/@@CODEBLOCK(\d+)@@/g, (_m, idx) => {
       const block = codeBlocks[Number(idx)];
       if (!block) return '';
       const rawLang = String(block.lang || '').trim();
@@ -1003,8 +1007,7 @@
     if (msg.pending && !msg.content && !msg.reasoning) {
       bubble.innerHTML = `
         <div class="typing-indicator" data-fun="1" aria-label="Печатает">
-          <div class="typing-ascii">(づ｡◕‿‿◕｡)づ</div>
-          <div class="typing-phrase">kissing boys...</div>
+          <div class="typing-phrase">думаю...</div>
         </div>
       `;
     } else if (msg.role === 'user') {
@@ -1035,11 +1038,12 @@
         if (extracted.reasoning && !reasoning) reasoning = extracted.reasoning;
         visible = extracted.visible;
       }
-      const isStreamingThinking = !!msg.pending && !!reasoning && !visible;
-      const reasoningHtml = renderReasoningBlock(reasoning, isStreamingThinking);
+      const isStreaming = !!msg.pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === msg.id);
+      const reasoningHtml = renderReasoningBlock(reasoning, !!isStreaming && !!reasoning);
+      const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
       const contentHtml = visible
-        ? `<div class="markdown-body">${renderMarkdown(visible)}</div>`
-        : (msg.pending ? `<div class="typing-indicator" aria-label="Печатает"><span></span><span></span><span></span></div>` : '');
+        ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
+        : (isStreaming ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
       bubble.innerHTML = `${reasoningHtml}${contentHtml}`;
     }
 
@@ -1072,22 +1076,29 @@
       visible = extracted.visible;
     }
 
-    if (pending && !visible && !reason) {
+    const isStreaming = !!pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === messageId);
+
+    if (isStreaming && !visible && !reason) {
       bubble.innerHTML = `
         <div class="typing-indicator" data-fun="1" aria-label="Печатает">
-          <div class="typing-ascii">(づ｡◕‿‿◕｡)づ</div>
-          <div class="typing-phrase">kissing boys...</div>
+          <div class="typing-phrase">думаю...</div>
         </div>
       `;
       return;
     }
 
-    const reasoningHtml = renderReasoningBlock(reason, !!pending && !!reason && !visible);
+    const prevReasoning = bubble.querySelector('.reasoning-block');
+    const reasoningWasOpen = prevReasoning ? prevReasoning.open : null;
+
+    const reasoningHtml = renderReasoningBlock(reason, !!isStreaming && !!reason);
+    const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
     const contentHtml = visible
-      ? `<div class="markdown-body">${renderMarkdown(visible)}</div>`
-      : (reason ? `<div class="typing-indicator" aria-label="Печатает"><span></span><span></span><span></span></div>` : '');
+      ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
+      : ((isStreaming && reason) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
 
     bubble.innerHTML = `${reasoningHtml}${contentHtml}`;
+    const newReasoning = bubble.querySelector('.reasoning-block');
+    if (newReasoning && reasoningWasOpen !== null) newReasoning.open = reasoningWasOpen;
   }
 
   // --------------------------------------------------
@@ -2187,6 +2198,7 @@
     const tools = buildProjectTools();
     let messages = baseMessages;
     let finalText = '';
+    let toolLog = '';
     let totalToolCalls = 0;
     const maxSteps = 8;
 
@@ -2251,12 +2263,14 @@
         const toolUses = contentBlocks.filter(b => b && b.type === 'tool_use');
         if (textParts) {
           finalText = (finalText ? (finalText + '\n\n') : '') + textParts;
-          assistantMsg.content = finalText;
+          const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
+          assistantMsg.content = prefix + finalText;
           onStatus(toolUses.length ? 'Использую инструменты...' : 'Отвечаю...');
           scheduleAssistantRender(assistantMsg);
         }
         if (!toolUses.length) {
-          return finalText || '(пустой ответ)';
+          const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
+          return prefix + (finalText || '(пустой ответ)');
         }
         // append assistant tool_use message
         const assistantToolCalls = toolUses.map(tu => ({
@@ -2272,12 +2286,20 @@
           const name = tu.name;
           const args = tu.input || {};
           onStatus(toolStatusLabel(name, args));
+          const argsShort = JSON.stringify(args);
+          toolLog += `\n\n> 🛠 **${name}**\n> ${argsShort.length > 220 ? argsShort.slice(0,220) + '…' : argsShort}`;
+          assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
+          scheduleAssistantRender(assistantMsg);
           let result;
           try {
             result = await executeProjectTool(name, args);
           } catch (e) {
             result = { error: String(e?.message || e) };
           }
+          const resText = typeof result === 'string' ? result : JSON.stringify(result);
+          toolLog += `\n> Результат: ${resText.length > 260 ? resText.slice(0,260) + '…' : resText}`;
+          assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
+          scheduleAssistantRender(assistantMsg);
           messages.push({ role: 'tool', tool_call_id: tu.id, name, content: JSON.stringify(result) });
         }
         continue;
@@ -2301,12 +2323,14 @@
 
       if (text) {
         finalText = (finalText ? (finalText + '\n\n') : '') + text;
-        assistantMsg.content = finalText;
+        const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
+        assistantMsg.content = prefix + finalText;
         scheduleAssistantRender(assistantMsg);
       }
 
       if (!toolCalls.length) {
-        return finalText || '(пустой ответ)';
+        const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
+        return prefix + (finalText || '(пустой ответ)');
       }
 
       messages = [...messages, { role: 'assistant', content: text || '', tool_calls: toolCalls }];
@@ -2317,12 +2341,20 @@
         const name = tc?.function?.name || tc?.name || '';
         const args = safeJsonParse(tc?.function?.arguments) || tc?.function?.arguments || {};
         onStatus(toolStatusLabel(name, args));
+        const argsShort = JSON.stringify(args);
+        toolLog += `\n\n> 🛠 **${name}**\n> ${argsShort.length > 220 ? argsShort.slice(0,220) + '…' : argsShort}`;
+        assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
+        scheduleAssistantRender(assistantMsg);
         let result;
         try {
           result = await executeProjectTool(name, args);
         } catch (e) {
           result = { error: String(e?.message || e) };
         }
+        const resText = typeof result === 'string' ? result : JSON.stringify(result);
+        toolLog += `\n> Результат: ${resText.length > 260 ? resText.slice(0,260) + '…' : resText}`;
+        assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
+        scheduleAssistantRender(assistantMsg);
         messages.push({
           role: 'tool',
           tool_call_id: tc.id || `tool_${Date.now()}_${Math.random().toString(16).slice(2)}`,
@@ -2357,7 +2389,7 @@
       const shouldStick = isNearBottom(dom.messages);
       updateMessageElement(m.id, m.content, { pending: !!m.pending, error: !!m.error, reasoning: m.reasoning || '' });
       if (shouldStick) scrollMessagesToBottom(false);
-    }, 60);
+    }, 40);
   }
 
   async function sendCurrentMessage() {
@@ -2511,7 +2543,7 @@
       if (renderPending) return;
       renderPending = true;
       const elapsed = performance.now() - lastRenderAt;
-      const wait = Math.max(0, 80 - elapsed);
+      const wait = Math.max(0, 40 - elapsed);
       setTimeout(flushStreamRender, wait);
     };
 
@@ -2599,46 +2631,54 @@
   }
 
   const FUN_STATUSES = [
-    'kissing boys...',
-    'doing some work for you...',
-    'vibecoding...',
-    'la la la la la~',
-    'thinking cute thoughts...',
-    'making magic...',
-    'boykissing in progress...',
-    'cooking code...',
-    'uwu compiling vibes...',
-    'summoning braincells...'
-  ];
-
-  const ASCII_FRAMES = [
-    '(づ｡◕‿‿◕｡)づ',
-    '(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧',
-    '(｡･ω･｡)ﾉ♡',
-    '(*^‿^*)',
-    '(✿◠‿◠)',
-    '(=^･ω･^=)',
-    '(っ˘ω˘ς )'
+    'думаю...',
+    'делаю работу для тебя...',
+    'вайбкодю...',
+    'собираю ответ...',
+    'думаю милые мысли...',
+    'готовлю магию...',
+    'готовлю код...',
+    'призываю мозговые клетки...',
+    'ещё чуть-чуть...'
   ];
 
   let _statusTimer = null;
-  let _statusFrame = 0;
+  let _statusLast = '';
+
+  function setStatusAnimated(text) {
+    const el = dom.statusText;
+    if (!el) return;
+    const next = String(text || '');
+    if (next === _statusLast) return;
+    _statusLast = next;
+    el.classList.remove('status-fade-in');
+    el.classList.add('status-fade-out');
+    clearTimeout(setStatusAnimated._t);
+    setStatusAnimated._t = setTimeout(() => {
+      el.textContent = next;
+      el.classList.remove('status-fade-out');
+      el.classList.add('status-fade-in');
+    }, 120);
+  }
 
   function startFunStatus() {
     stopFunStatus();
     const pick = () => {
       const phrase = FUN_STATUSES[Math.floor(Math.random() * FUN_STATUSES.length)];
-      const art = ASCII_FRAMES[_statusFrame % ASCII_FRAMES.length];
-      _statusFrame++;
-      setStatus(`${art}  ${phrase}`);
-      // also update typing indicator text if present
-      const typing = document.querySelector('.typing-indicator[data-fun="1"] .typing-ascii');
-      if (typing) typing.textContent = art;
+      setStatusAnimated(phrase);
       const typingText = document.querySelector('.typing-indicator[data-fun="1"] .typing-phrase');
-      if (typingText) typingText.textContent = phrase;
+      if (typingText) {
+        typingText.classList.remove('status-fade-in');
+        typingText.classList.add('status-fade-out');
+        setTimeout(() => {
+          typingText.textContent = phrase;
+          typingText.classList.remove('status-fade-out');
+          typingText.classList.add('status-fade-in');
+        }, 120);
+      }
     };
     pick();
-    _statusTimer = setInterval(pick, 1400);
+    _statusTimer = setInterval(pick, 1600);
   }
 
   function stopFunStatus() {
@@ -2654,12 +2694,12 @@
     dom.stopIcon.style.display = generating ? '' : 'none';
     dom.btnSend.classList.toggle('stop-mode', generating);
     dom.btnSend.title = generating ? 'Остановить' : 'Отправить';
-    dom.promptInput.disabled = generating;
+    dom.promptInput.disabled = false; // allow typing while generating (stop is on send button)
     if (generating) {
       startFunStatus();
     } else {
       stopFunStatus();
-      setStatus('Готово');
+      setStatusAnimated('Готово');
     }
   }
   // BACKGROUNDS
@@ -3167,26 +3207,29 @@
         return;
       }
 
-      // Asymmetric decay: leading corners (closest to target) fast, trailing slow.
-      // Kitty-like defaults: min 0.08..0.12, max 0.28..0.4 depending on distance.
+      // Asymmetric decay: leading corners fast, trailing corners slow.
       const jump = Math.min(1, dist / 180);
-      const tauMin = 0.06 + jump * 0.04;
-      const tauMax = 0.20 + jump * 0.22;
+      const tauMin = 0.03 + jump * 0.03;   // very fast front edge
+      const tauMax = 0.16 + jump * 0.28;   // slower tail
 
-      // Distance of each corner from its target.
-      const dists = corners.map((c, i) => Math.hypot(target[i].x - c.x, target[i].y - c.y));
-      let dMin = Infinity, dMax = -Infinity;
-      for (const d of dists) { if (d < dMin) dMin = d; if (d > dMax) dMax = d; }
-      const span = Math.max(0.0001, dMax - dMin);
+      // Determine leading/trailing by projecting corner offset onto movement direction.
+      const dirX = dx / (dist || 1);
+      const dirY = dy / (dist || 1);
+      const cxPrev = (prev[0].x + prev[2].x) / 2;
+      const cyPrev = (prev[0].y + prev[2].y) / 2;
+      const scores = [];
       for (let i = 0; i < 4; i++) {
-        const t = (dists[i] - dMin) / span; // 0 = leading, 1 = trailing
-        // Optional directional bias: corners behind movement direction lag more.
-        const vx = (corners[i].x - target[i].x);
-        const vy = (corners[i].y - target[i].y);
-        const behind = (vx * (-dx) + vy * (-dy));
-        const dirBias = (dist > 0.001) ? Math.max(-1, Math.min(1, behind / (dist * 40))) : 0;
-        const tt = Math.max(0, Math.min(1, t * 0.75 + (dirBias * 0.5 + 0.5) * 0.25));
-        taus[i] = tauMin + (tauMax - tauMin) * tt;
+        const ox = prev[i].x - cxPrev;
+        const oy = prev[i].y - cyPrev;
+        scores.push(ox * dirX + oy * dirY); // higher = more in movement direction (leading)
+      }
+      let sMin = Infinity, sMax = -Infinity;
+      for (const s of scores) { if (s < sMin) sMin = s; if (s > sMax) sMax = s; }
+      const span = Math.max(0.0001, sMax - sMin);
+      for (let i = 0; i < 4; i++) {
+        const lead = (scores[i] - sMin) / span; // 1 = leading, 0 = trailing
+        const trail = 1 - lead;
+        taus[i] = tauMin + (tauMax - tauMin) * trail;
       }
 
       settled = false;
@@ -3217,7 +3260,7 @@
       ctx.lineTo(corners[2].x, corners[2].y);
       ctx.lineTo(corners[3].x, corners[3].y);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.fill();
       ctx.restore();
     }
@@ -3838,13 +3881,21 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.5 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.6 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+  }
+
+  function hideSplash() {
+    const splash = document.getElementById('splash');
+    if (!splash || splash.classList.contains('hidden')) return;
+    setTimeout(() => splash.classList.add('hidden'), 950);
+    setTimeout(() => { try { splash.remove(); } catch {} }, 1500);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', () => { init(); hideSplash(); });
   } else {
     init();
+    hideSplash();
   }
 
 })();
