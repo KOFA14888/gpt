@@ -534,9 +534,23 @@
 
   function autoResizeTextarea() {
     const el = dom.promptInput;
+    if (!el) return;
+    const prev = el.offsetHeight || 28;
+    // measure target without transition
+    const hadTransition = el.style.transition;
+    el.style.transition = 'none';
     el.style.height = 'auto';
-    const next = Math.min(el.scrollHeight, 220);
-    el.style.height = next + 'px';
+    const next = Math.max(28, Math.min(el.scrollHeight, 220));
+    // set back to previous height, then animate to next
+    el.style.height = prev + 'px';
+    void el.offsetHeight;
+    el.style.transition = hadTransition;
+    if (Math.abs(prev - next) < 1) {
+      el.style.height = next + 'px';
+    } else {
+      el.style.height = next + 'px';
+    }
+    el.style.overflowY = el.scrollHeight > 220 ? 'auto' : 'hidden';
   }
 
   function isConfigured() {
@@ -1059,6 +1073,78 @@
     if (text.trim()) msg.content = text;
   }
 
+  function fileNameFromPath(p) {
+    const s = String(p || '').replace(/\\/g, '/').trim();
+    if (!s) return 'файл';
+    const parts = s.split('/').filter(Boolean);
+    return parts[parts.length - 1] || s;
+  }
+  function fileIconSvg() {
+    return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="vertical-align:-2px;flex-shrink:0"><path d="M7 3h7l5 5v13H7V3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  }
+  function renderDiffHtml(oldText, newText) {
+    const oldLines = String(oldText ?? '').replace(/\r\n/g, '\n').split('\n');
+    const newLines = String(newText ?? '').replace(/\r\n/g, '\n').split('\n');
+    const parts = [];
+    for (const l of oldLines) parts.push(`<span class="diff-line diff-del">${escapeHtml('- ' + l)}</span>`);
+    for (const l of newLines) parts.push(`<span class="diff-line diff-add">${escapeHtml('+ ' + l)}</span>`);
+    return parts.join('\n');
+  }
+  function renderToolDetailHtml(ev) {
+    const name = ev?.name || '';
+    const args = ev?.args || {};
+    const result = ev?.result;
+    if (name === 'run_command') {
+      const cmd = String(args.command || '').trim();
+      const out = [];
+      if (cmd) out.push(`<div class="tool-terminal"><div class="tool-terminal-cmd"><span class="tool-terminal-prompt">$</span><span class="tool-terminal-command">${escapeHtml(cmd)}</span></div></div>`);
+      const body = [];
+      if (result && typeof result === 'object') {
+        if (result.stdout) body.push(escapeHtml(String(result.stdout)));
+        if (result.stderr) body.push(escapeHtml(String(result.stderr)));
+        if (typeof result.exitCode === 'number') body.push(escapeHtml(`Код выхода: ${result.exitCode}`));
+        if (result.error) body.push(escapeHtml(`Ошибка: ${result.error}`));
+      } else if (result != null) {
+        body.push(escapeHtml(String(result)));
+      }
+      if (body.length) out.push(`<div class="tool-terminal-out"><pre>${body.join('\n\n')}</pre></div>`);
+      return out.join('') || '<div class="tool-event-empty">Нет деталей</div>';
+    }
+
+    if (name === 'edit_file') {
+      const file = fileNameFromPath(args.path);
+      const diff = renderDiffHtml(args.oldText ?? '', args.newText ?? '');
+      return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
+      <div class="tool-diff"><pre><code>${diff}</code></pre></div>`;
+    }
+
+    if (name === 'write_file') {
+      const file = fileNameFromPath(args.path);
+      const content = String(args.content ?? '');
+      const preview = content.slice(0, 4000);
+      const body = preview.split('\n').map(l => `<span class="diff-line diff-add">${escapeHtml('+ ' + l)}</span>`).join('\n');
+      const extra = content.length > 4000 ? `\n<span class="diff-line">${escapeHtml('... (обрезано)')}</span>` : '';
+      return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
+      <div class="tool-diff"><pre><code>${body}${extra}</code></pre></div>`;
+    }
+
+    if (name === 'read_file') {
+      const file = fileNameFromPath(args.path);
+      let body = '';
+      if (result && typeof result === 'object') {
+        const content = typeof result.content === 'string' ? result.content : '';
+        body = `<pre>${escapeHtml(content.slice(0, 4000))}${content.length > 4000 ? '\n... (обрезано)' : ''}</pre>`;
+      } else {
+        body = '<div class="tool-event-empty">Нет деталей</div>';
+      }
+      return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>${body ? `<div class="tool-terminal-out">${body}</div>` : ''}`;
+    }
+
+    // fallback
+    const detail = toolDetailText(name, args, result);
+    return detail ? `<pre>${escapeHtml(detail)}</pre>` : '<div class="tool-event-empty">Нет деталей</div>';
+  }
+
   function renderToolEvents(events) {
     const list = Array.isArray(events) ? events : [];
     if (!list.length) return '';
@@ -1066,8 +1152,8 @@
       const status = ev.status || 'done';
       const statusText = status === 'running' ? 'выполняется' : (status === 'error' ? 'ошибка' : 'готово');
       const label = escapeHtml(ev.label || toolActionLabel(ev.name, ev.args || {}));
-      const detail = escapeHtml(toolDetailText(ev.name, ev.args || {}, ev.result));
-      const openAttr = status === 'running' ? '' : ''; // keep closed by default, user can open
+      const detailHtml = renderToolDetailHtml(ev);
+      const openAttr = '';
       const idAttr = ev.id ? ` data-tool-id="${escapeHtml(ev.id)}"` : '';
       return `
         <details class="tool-event tool-event-${escapeHtml(status)}"${idAttr}${openAttr}>
@@ -1076,7 +1162,7 @@
             <span class="tool-event-label">${label}</span>
             <span class="tool-event-status">${statusText}</span>
           </summary>
-          <div class="tool-event-detail">${detail ? `<pre>${detail}</pre>` : '<div class="tool-event-empty">Нет деталей</div>'}</div>
+          <div class="tool-event-detail">${detailHtml}</div>
         </details>
       `;
     }).join('');
@@ -1160,7 +1246,7 @@
     }
 
     if (isStreaming && !html.trim()) {
-      html = `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>`;
+      html = `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>`;
     }
     return html;
   }
@@ -1194,6 +1280,7 @@
     if (msg.pending && !msg.content && !msg.reasoning && !hasTimeline && !(Array.isArray(msg.toolEvents) && msg.toolEvents.length)) {
       bubble.innerHTML = `
         <div class="typing-indicator" data-fun="1" aria-label="Печатает">
+          <div class="typing-ascii">[>      ]</div>
           <div class="typing-phrase">думаю...</div>
         </div>
       `;
@@ -1235,7 +1322,7 @@
         const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
         const contentHtml = visible
           ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-          : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+          : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>` : '');
         bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
       }
     }
@@ -1281,6 +1368,7 @@
     if (isStreaming && !visible && !reason && !hasTimeline && !hasToolEvents && !hasQuestions) {
       bubble.innerHTML = `
         <div class="typing-indicator" data-fun="1" aria-label="Печатает">
+          <div class="typing-ascii">[>      ]</div>
           <div class="typing-phrase">думаю...</div>
         </div>
       `;
@@ -1305,7 +1393,7 @@
       const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
       const contentHtml = visible
         ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-        : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+        : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>` : '');
       bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
     }
 
@@ -1315,6 +1403,17 @@
       const id = el.getAttribute('data-tool-id');
       if (id && Object.prototype.hasOwnProperty.call(toolOpenState, id)) el.open = toolOpenState[id];
     });
+
+    // Smooth-follow reasoning while streaming
+    if (isStreaming && reason) {
+      const reasonEl = bubble.querySelector('.reasoning-content');
+      if (reasonEl) {
+        const distance = reasonEl.scrollHeight - reasonEl.scrollTop - reasonEl.clientHeight;
+        if (distance > 0 && distance < 160) {
+          reasonEl.scrollTo({ top: reasonEl.scrollHeight, behavior: 'smooth' });
+        }
+      }
+    }
   }
 
   // --------------------------------------------------
@@ -1684,6 +1783,10 @@
 
   function closeSettings() {
     dom.settingsModal.classList.remove('open');
+    // Revert live-previewed UI scale when closing without saving
+    if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
+    syncUiScaleLabel();
+    applyUiScale(state.settings.uiScale ?? 1);
   }
 
   function syncTempLabel() {
@@ -3044,15 +3147,37 @@
   }
 
   const FUN_STATUSES = [
+    'kissing boys...',
+    'doing some work for you...',
+    'vibecoding...',
+    'la la la la la',
+    'never gonna give you up...',
     'думаю...',
-    'делаю работу для тебя...',
-    'вайбкодю...',
     'собираю ответ...',
-    'думаю милые мысли...',
     'готовлю магию...',
-    'готовлю код...',
-    'призываю мозговые клетки...',
     'ещё чуть-чуть...'
+  ];
+  const FUN_ASCII = [
+    '[>      ]',
+    '[=>     ]',
+    '[==>    ]',
+    '[===>   ]',
+    '[====>  ]',
+    '[=====> ]',
+    '[======>]',
+    '[ ======]',
+    '[  =====]',
+    '[   ====]',
+    '[    ===]',
+    '[     ==]',
+    '[      =]',
+    '[      <]',
+    '[     <=]',
+    '[    <==]',
+    '[   <===]',
+    '[  <====]',
+    '[ <=====]',
+    '[<======]'
   ];
 
   let _statusTimer = null;
@@ -3076,22 +3201,22 @@
 
   function startFunStatus() {
     stopFunStatus();
-    const pick = () => {
-      const phrase = FUN_STATUSES[Math.floor(Math.random() * FUN_STATUSES.length)];
-      setStatusAnimated(phrase);
-      const typingText = document.querySelector('.typing-indicator[data-fun="1"] .typing-phrase');
-      if (typingText) {
-        typingText.classList.remove('status-fade-in');
-        typingText.classList.add('status-fade-out');
-        setTimeout(() => {
-          typingText.textContent = phrase;
-          typingText.classList.remove('status-fade-out');
-          typingText.classList.add('status-fade-in');
-        }, 120);
+    let tick = 0;
+    const render = () => {
+      const phrase = FUN_STATUSES[Math.floor(tick / 12) % FUN_STATUSES.length];
+      const frame = FUN_ASCII[tick % FUN_ASCII.length];
+      tick++;
+      if (dom.statusText) {
+        _statusLast = frame + ' ' + phrase;
+        dom.statusText.textContent = _statusLast;
+        dom.statusText.classList.remove('status-fade-out');
+        dom.statusText.classList.add('status-fade-in');
       }
+      document.querySelectorAll('.typing-phrase').forEach(el => { el.textContent = phrase; });
+      document.querySelectorAll('.typing-ascii').forEach(el => { el.textContent = frame; });
     };
-    pick();
-    _statusTimer = setInterval(pick, 1600);
+    render();
+    _statusTimer = setInterval(render, 160);
   }
 
   function stopFunStatus() {
@@ -3467,7 +3592,7 @@
   }
 
   // --------------------------------------------------
-  // CARET TRAIL (Kitty-style 4-vertex quad)
+  // CARET TRAIL (smooth single trail)
   // --------------------------------------------------
   function initCaretTrail() {
     const shell = document.getElementById('composerInputShell');
@@ -3497,7 +3622,7 @@
     // 4 corners: 0=TL,1=TR,2=BR,3=BL
     const target = [{x:0,y:0},{x:2,y:0},{x:2,y:18},{x:0,y:18}];
     const corners = target.map(p => ({x:p.x,y:p.y}));
-    const taus = [0.12,0.12,0.12,0.12];
+    const taus = [0.06,0.06,0.06,0.06];
 
     let visible = false;
     let rafId = null;
@@ -3557,10 +3682,10 @@
     }
 
     function setTargetRect(r) {
-      target[0].x = r.x;     target[0].y = r.y;
+      target[0].x = r.x;       target[0].y = r.y;
       target[1].x = r.x + r.w; target[1].y = r.y;
       target[2].x = r.x + r.w; target[2].y = r.y + r.h;
-      target[3].x = r.x;     target[3].y = r.y + r.h;
+      target[3].x = r.x;       target[3].y = r.y + r.h;
     }
 
     function resizeCanvas() {
@@ -3586,6 +3711,16 @@
       }
     }
 
+    function drawCaretHead() {
+      // Crisp caret at target position (single line)
+      const x = target[0].x;
+      const y = target[0].y;
+      const w = target[1].x - target[0].x;
+      const h = target[3].y - target[0].y;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillRect(x, y, w, h);
+    }
+
     function updateTargetFromCaret(forceSnap = false) {
       scheduled = false;
       if (!visible) return;
@@ -3606,27 +3741,23 @@
       lastMoveAt = now;
       lastTargetKey = key;
 
-      // Thresholds (Kitty-like): show trail when cursor rested before move,
-      // or when it's a meaningful jump. Tiny moves are snapped.
-      const restedEnough = sinceLastMove >= 30;
-      const bigJump = dist >= 14;
-      const shouldTrail = !forceSnap && dist >= 1.5 && (restedEnough || bigJump || dist >= 4);
+      // Show trail for real movement; snap for tiny jitter / first placement.
+      const bigJump = dist >= 10;
+      const movedEnough = dist >= 1.2;
+      const shouldTrail = !forceSnap && movedEnough && (bigJump || sinceLastMove >= 20);
 
       if (!shouldTrail) {
-        // Snap corners (no visible smear) for tiny moves / first placement.
         for (let i = 0; i < 4; i++) { corners[i].x = target[i].x; corners[i].y = target[i].y; }
         settled = true;
         draw();
         return;
       }
 
-      // Asymmetric decay: leading corners fast, trailing corners slow.
-      // Bigger moves should leave a longer visible comet tail.
-      const jump = Math.min(1, dist / 220);
-      const tauMin = 0.022 + jump * 0.020;  // very fast front edge
-      const tauMax = 0.24 + jump * 0.40;    // slower tail for visible comet
+      // Fast, smooth trail: front edge catches up quickly, tail lags slightly.
+      const jump = Math.min(1, dist / 260);
+      const tauMin = 0.012 + jump * 0.010;   // front edge very fast
+      const tauMax = 0.055 + jump * 0.070;   // tail short and smooth (not slow)
 
-      // Determine leading/trailing by projecting corner offset onto movement direction.
       const dirX = dx / (dist || 1);
       const dirY = dy / (dist || 1);
       const cxPrev = (prev[0].x + prev[2].x) / 2;
@@ -3635,7 +3766,7 @@
       for (let i = 0; i < 4; i++) {
         const ox = prev[i].x - cxPrev;
         const oy = prev[i].y - cyPrev;
-        scores.push(ox * dirX + oy * dirY); // higher = more in movement direction (leading)
+        scores.push(ox * dirX + oy * dirY); // higher = leading
       }
       let sMin = Infinity, sMax = -Infinity;
       for (const s of scores) { if (s < sMin) sMin = s; if (s > sMax) sMax = s; }
@@ -3661,35 +3792,24 @@
       const h = shell.clientHeight;
       ctx.clearRect(0, 0, w, h);
 
-      // Do not draw when settled (no trail) to save GPU.
-      if (settled) return;
+      if (!visible) return;
 
-      // Draw deformed quad (4-corner mesh) — Kitty/Neovide style trail.
-      // Leading corners reach target fast, trailing corners lag, so the quad
-      // stretches into a comet and then collapses.
-      ctx.save();
-      // Outer tail (softer, lags more visually)
-      ctx.beginPath();
-      ctx.moveTo(corners[0].x, corners[0].y);
-      ctx.lineTo(corners[1].x, corners[1].y);
-      ctx.lineTo(corners[2].x, corners[2].y);
-      ctx.lineTo(corners[3].x, corners[3].y);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fill();
+      if (!settled) {
+        // One trail quad (single shape) with a soft faded look.
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(corners[0].x, corners[0].y);
+        ctx.lineTo(corners[1].x, corners[1].y);
+        ctx.lineTo(corners[2].x, corners[2].y);
+        ctx.lineTo(corners[3].x, corners[3].y);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255,255,255,0.30)';
+        ctx.fill();
+        ctx.restore();
+      }
 
-      // Inner core closer to target for a bright caret head + comet tail feel
-      const ix = (i) => corners[i].x + (target[i].x - corners[i].x) * 0.55;
-      const iy = (i) => corners[i].y + (target[i].y - corners[i].y) * 0.55;
-      ctx.beginPath();
-      ctx.moveTo(ix(0), iy(0));
-      ctx.lineTo(ix(1), iy(1));
-      ctx.lineTo(ix(2), iy(2));
-      ctx.lineTo(ix(3), iy(3));
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.42)';
-      ctx.fill();
-      ctx.restore();
+      // Always draw the crisp caret head on top (one line).
+      drawCaretHead();
     }
 
     function tick(ts) {
@@ -3705,8 +3825,8 @@
         const dy = t.y - c.y;
         const dist = Math.sqrt(dx*dx + dy*dy);
         if (dist > maxDist) maxDist = dist;
-        if (dist > 0.15) {
-          const k = 1 - Math.exp(-dt / Math.max(0.016, taus[i]));
+        if (dist > 0.12) {
+          const k = 1 - Math.exp(-dt / Math.max(0.012, taus[i]));
           c.x += dx * k;
           c.y += dy * k;
         } else {
@@ -3715,18 +3835,14 @@
         }
       }
 
-      // Keep target caret crisp while animating trail.
       draw();
 
-      if (maxDist > 0.2) {
+      if (maxDist > 0.15) {
         rafId = requestAnimationFrame(tick);
       } else {
-        // Snap to exact target and stop.
         for (let i = 0; i < 4; i++) { corners[i].x = target[i].x; corners[i].y = target[i].y; }
         settled = true;
-        draw(); // will clear trail and draw nothing (native caret is visible anyway)
-        // Actually draw target once? Native caret is visible, so we can clear.
-        ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
+        draw();
         rafId = null;
         lastTs = 0;
       }
@@ -3737,11 +3853,10 @@
       shell.classList.add('focused');
       resizeCanvas();
       syncMirrorStyles();
-      // Snap to current caret without trail.
       updateTargetFromCaret(true);
       for (let i = 0; i < 4; i++) { corners[i].x = target[i].x; corners[i].y = target[i].y; }
       settled = true;
-      ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
+      draw();
     }
 
     function hide() {
@@ -3758,7 +3873,6 @@
     textarea.addEventListener('input', () => schedule(false));
     textarea.addEventListener('click', () => schedule(false));
     textarea.addEventListener('keyup', (e) => {
-      // arrow keys / home/end / pgup/down move caret without input
       const keys = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'];
       if (keys.includes(e.key)) schedule(false);
     });
@@ -3781,7 +3895,6 @@
     resizeCanvas();
     shell.classList.add('caret-ready');
 
-    // If already focused
     if (document.activeElement === textarea) show();
 
     window.__femboyCaretTrail = { stop() { hide(); } };
@@ -3993,7 +4106,7 @@
     dom.btnOpenSettings.addEventListener('click', openSettings);
     if (dom.welcomeOpenSettings) dom.welcomeOpenSettings.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
     if (dom.welcomeOpenSettingsLink) dom.welcomeOpenSettingsLink.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
-    dom.btnCloseSettings.addEventListener('click', closeSettings);
+    if (dom.btnCloseSettings) dom.btnCloseSettings.addEventListener('click', closeSettings);
     dom.btnCancelSettings.addEventListener('click', closeSettings);
     dom.btnSaveSettings.addEventListener('click', saveSettingsFromForm);
     dom.btnResetSettings.addEventListener('click', resetSettings);
@@ -4372,7 +4485,7 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.9 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.10', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {

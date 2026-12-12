@@ -63,7 +63,6 @@
           <div class="sidebar-top-row">
             <div class="sidebar-brand">
               <div class="sidebar-brand-title">Femboy <span class="muted">Code</span></div>
-              <div class="sidebar-brand-sub">минимальный AI-воркспейс</div>
             </div>
             <div class="sidebar-top-actions">
               <button class="icon-btn sidebar-icon-btn" id="btnChatSearch" title="Поиск чатов" aria-label="Поиск чатов">
@@ -128,7 +127,7 @@
 
           <div class="sidebar-footnote">
             <span class="footnote-dot"></span>
-            <span>v1.3.9</span>
+            <span>v1.3.10</span>
           </div>
         </div>
       </aside>
@@ -157,8 +156,9 @@
 
         <div class="chat-stage">
           <aside class="chat-side chat-side-left" aria-hidden="true">
-            <div class="chat-side-image-wrap">
-              <img class="chat-side-image" src="../assets/backgrounds/bg-4.png" alt="" />
+            <div class="chat-side-stickers">
+              <img class="chat-sticker sticker-l1" src="../assets/decor/boykisser-face-2.png" alt="" />
+              <img class="chat-sticker sticker-l2" src="../assets/decor/boykisser-toot-2.png" alt="" />
             </div>
           </aside>
 
@@ -169,7 +169,7 @@
                   <div class="welcome-eyebrow">femboy code</div>
                   <h1 class="welcome-title">Меньше шума.<br><span class="welcome-title-soft">Больше кода.</span></h1>
                   <p class="welcome-lead">
-                    Минималистичный десктоп-чат для кода и идей. Подключи провайдера — и работай.
+                    Подключи провайдера — и работай.
                   </p>
                   <div class="welcome-actions">
                     <button class="pill-action" data-prompt="Привет! Кратко расскажи, что ты умеешь.">
@@ -238,8 +238,9 @@
           </div>
 
           <aside class="chat-side chat-side-right" aria-hidden="true">
-            <div class="chat-side-image-wrap">
-              <img class="chat-side-image" src="../assets/backgrounds/bg-2.jpg" alt="" />
+            <div class="chat-side-stickers">
+              <img class="chat-sticker sticker-r1" src="../assets/decor/boykisser-clean-1.png" alt="" />
+              <img class="chat-sticker sticker-r2" src="../assets/decor/boykisser-face-3.png" alt="" />
             </div>
           </aside>
         </div>
@@ -256,9 +257,6 @@
           <h2 class="modal-title" id="settingsTitle">Подключение</h2>
           <p class="modal-subtitle">Выбери провайдера, вставь ключ и модель.</p>
         </div>
-        <button class="icon-btn modal-close" id="btnCloseSettings" aria-label="Закрыть">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        </button>
       </div>
 
       <div class="modal-body">
@@ -343,11 +341,6 @@
           <div class="range-scale"><span>80%</span><span>100%</span><span>130%</span></div>
         </div>
 
-        <div class="settings-note">
-          <div class="settings-note-text">
-            <strong>Поддерживаются:</strong> OpenAI, OpenRouter, Anthropic (Claude), Google Gemini, DeepSeek, Groq, Mistral, xAI, Together, Fireworks, Perplexity, Cohere, Ollama, LM Studio и любой OpenAI-compatible endpoint.
-          </div>
-        </div>
       </div>
 
       <div class="modal-footer">
@@ -420,9 +413,7 @@
 
   <div class="update-banner hidden" id="updateBanner">
     <div class="update-card">
-      <div class="update-card-media">
-        <img src="../assets/backgrounds/bg-1.png" alt="" class="update-card-img" />
-      </div>
+      <img src="../assets/decor/boykisser-clean-1.png" alt="" class="update-peek" aria-hidden="true" />
       <div class="update-card-body">
         <div class="update-card-eyebrow">обновление</div>
         <div class="update-banner-text" id="updateBannerText">Доступно обновление</div>
