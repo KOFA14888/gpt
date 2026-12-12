@@ -2696,3 +2696,53 @@ input, textarea, select, .markdown-body, .reasoning-content, .code-block pre, .c
   transition: transform 260ms ease, opacity 260ms ease;
 }
 .chat-side:hover .chat-sticker { opacity: 0.9; }
+
+/* --------------------------------------------------
+   Android / Web platform overrides
+   -------------------------------------------------- */
+html.platform-web, html.platform-web body {
+  background: #0a0a0a;
+}
+html.platform-web body {
+  border-radius: 0;
+}
+html.platform-web .app {
+  border-radius: 0;
+}
+html.platform-web .titlebar {
+  -webkit-app-region: no-drag;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(var(--titlebar-h) + env(safe-area-inset-top, 0px));
+  min-height: calc(var(--titlebar-h) + env(safe-area-inset-top, 0px));
+}
+html.platform-web .titlebar-controls {
+  display: none !important;
+}
+html.platform-web .titlebar {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+html.platform-web .titlebar-right {
+  justify-content: flex-end;
+  padding-right: 10px;
+}
+html.platform-web .sidebar {
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+}
+html.platform-web .composer-wrap {
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+html.platform-web .messages {
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 860px) {
+  html.platform-web .titlebar {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  html.platform-web .titlebar-center { display: flex; }
+  html.platform-web .titlebar-right .mode-toggle { display: inline-flex; }
+  html.platform-web .main-top-left { gap: 10px; }
+}

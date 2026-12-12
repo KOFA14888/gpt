@@ -7,3 +7,9 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Capacitor / mobile build outputs
+www/
+android/
+ios/
+.capacitor/

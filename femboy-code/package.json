@@ -16,13 +16,20 @@
     "build": "electron-builder",
     "build:win": "electron-builder --win",
     "build:linux": "electron-builder --linux",
-    "build:mac": "electron-builder --mac"
+    "build:mac": "electron-builder --mac",
+    "build:web": "node scripts/prepare-web.js",
+    "cap:sync": "npm run build:web && npx cap sync",
+    "build:android": "npm run build:web && npx cap sync android"
   },
   "devDependencies": {
     "electron": "^31.0.0",
-    "electron-builder": "^24.13.3"
+    "electron-builder": "^24.13.3",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/android": "^6.2.0"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@capacitor/core": "^6.2.0"
+  },
   "build": {
     "appId": "com.femboy.code",
     "productName": "Femboy Code",
