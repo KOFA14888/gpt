@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Release tag (e.g. femboy-code-v1.0.0)"
         required: false
-        default: "femboy-code-v1.3.1"
+        default: "femboy-code-v1.3.2"
   push:
     branches:
       - arena/9381e669-gpt
@@ -103,8 +103,8 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || 'femboy-code-v1.3.1' }}
-          name: Femboy Code v1.3.1 (Windows)
+          tag_name: ${{ github.event.inputs.release_tag || 'femboy-code-v1.3.2' }}
+          name: Femboy Code v1.3.2 (Windows)
           draft: false
           prerelease: false
           generate_release_notes: false

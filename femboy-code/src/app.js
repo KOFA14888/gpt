@@ -1644,7 +1644,7 @@
       img.onload = () => {
         let { width, height } = img;
         const scale = Math.min(1, maxDim / Math.max(width, height));
-        if (scale >= 1 && String(dataUrl).length < 1_500_000) {
+        if (scale >= 1 && String(dataUrl).length < 1500000) {
           resolve(dataUrl);
           return;
         }
@@ -1894,6 +1894,25 @@
     };
 
     let receivedAny = false;
+    let renderPending = false;
+    let lastRenderAt = 0;
+
+    const flushStreamRender = () => {
+      renderPending = false;
+      lastRenderAt = performance.now();
+      if (state._streamingMsg !== assistantMsg) return;
+      const shouldStick = isNearBottom(dom.messages);
+      updateMessageElement(assistantMsg.id, assistantMsg.content, { pending: false, error: false, reasoning: assistantMsg.reasoning || '' });
+      if (shouldStick) scrollMessagesToBottom(false);
+    };
+
+    const scheduleStreamRender = () => {
+      if (renderPending) return;
+      renderPending = true;
+      const elapsed = performance.now() - lastRenderAt;
+      const wait = Math.max(0, 80 - elapsed);
+      setTimeout(flushStreamRender, wait);
+    };
 
     const onChunk = (data) => {
       if (!state.isGenerating) return;
@@ -1917,9 +1936,7 @@
       }
       assistantMsg.pending = false;
       chat.updatedAt = nowISO();
-      const shouldStick = isNearBottom(dom.messages);
-      updateMessageElement(assistantMsg.id, assistantMsg.content, { pending: false, error: false, reasoning: assistantMsg.reasoning || '' });
-      if (shouldStick) scrollMessagesToBottom(false);
+      scheduleStreamRender();
     };
 
     let unsubscribe = null;
@@ -2187,12 +2204,7 @@
     state.bgLayerA = false; // next apply will use B
     dom.bgImageB.style.opacity = '0';
 
-    // Preload the rest quietly
-    for (let i = 0; i < state.backgrounds.length; i++) {
-      if (i === chosen) continue;
-      const img = new Image();
-      img.src = state.backgrounds[i];
-    }
+    // Do not preload all backgrounds at once (saves RAM on low-end PCs).
   }
 
   // --------------------------------------------------
@@ -2410,10 +2422,8 @@
     const caret = document.getElementById('fakeCaret');
     if (!shell || !textarea || !canvas || !caret) return;
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
     const mirror = document.createElement('div');
-    mirror.className = 'caret-mirror';
-    // Mirror must match textarea typography/layout exactly
     mirror.style.position = 'absolute';
     mirror.style.left = '-9999px';
     mirror.style.top = '0';
@@ -2427,15 +2437,13 @@
 
     let target = { x: 0, y: 0, h: 22 };
     let current = { x: 0, y: 0, h: 22 };
-    let prevTarget = { x: 0, y: 0, h: 22 };
     let visible = false;
     let typingUntil = 0;
     let rafId = null;
     let lastTs = 0;
+    let scheduled = false;
 
-    // Trail particles/segments
-    const trail = []; // {x,y,tx,ty,h,th,alpha,width,glow,life,maxLife}
-    let lastEmit = 0;
+    const trail = []; // {x,y,tx,ty,h,th,age,life,width,alpha,bigJump}
 
     function syncMirrorStyles() {
       const cs = getComputedStyle(textarea);
@@ -2447,7 +2455,6 @@
         'lineHeight','boxSizing'
       ];
       for (const p of props) mirror.style[p] = cs[p];
-      // Use actual textarea width; border-box sizing is copied so this matches layout.
       mirror.style.width = cs.width;
     }
 
@@ -2455,36 +2462,24 @@
       syncMirrorStyles();
       const value = textarea.value || '';
       const pos = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : value.length;
-
       const before = value.slice(0, pos);
       const after = value.slice(pos) || '.';
 
-      // Use a marker span for caret position
-      mirror.textContent = '';
-      const beforeNode = document.createTextNode(before);
-      const marker = document.createElement('span');
-      marker.textContent = after.charAt(0) === '\n' ? '\n' : after.charAt(0);
-      // We want position at start of marker (i.e. end of before)
-      // Better: place a zero-width marker between before and after
       mirror.textContent = '';
       mirror.appendChild(document.createTextNode(before));
       const caretMarker = document.createElement('span');
       caretMarker.textContent = '\u200b';
       mirror.appendChild(caretMarker);
-      // trailing content not necessary for position; but needed for line wrapping consistency
-      const rest = document.createTextNode(after);
-      mirror.appendChild(rest);
+      mirror.appendChild(document.createTextNode(after));
 
       const mirrorRect = mirror.getBoundingClientRect();
       const markerRect = caretMarker.getBoundingClientRect();
       const taRect = textarea.getBoundingClientRect();
       const shellRect = shell.getBoundingClientRect();
-
       const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 22;
+
       const x = (markerRect.left - mirrorRect.left) - textarea.scrollLeft + (taRect.left - shellRect.left);
       const y = (markerRect.top - mirrorRect.top) - textarea.scrollTop + (taRect.top - shellRect.top);
-
-      // Clamp inside shell
       const maxX = shell.clientWidth - 4;
       const maxY = shell.clientHeight - 2;
       return {
@@ -2494,20 +2489,8 @@
       };
     }
 
-    function updateTarget() {
-      const m = measureCaret();
-      prevTarget = { ...target };
-      target = m;
-      // If first time / big teleport after hidden, snap
-      if (!visible || (Math.abs(current.x - target.x) > 2000)) {
-        current = { ...target };
-      }
-      typingUntil = performance.now() + 450;
-      shell.classList.add('typing');
-    }
-
     function resizeCanvas() {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2); // cap DPR for perf
       const w = Math.max(1, shell.clientWidth);
       const h = Math.max(1, shell.clientHeight);
       const nextW = Math.floor(w * dpr);
@@ -2521,52 +2504,67 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    function emitTrail(from, to, dt) {
+    function ensureRunning() {
+      if (rafId == null) {
+        lastTs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    function updateTarget() {
+      scheduled = false;
+      const m = measureCaret();
+      target = m;
+      if (!visible) current = { ...target };
+      typingUntil = performance.now() + 450;
+      shell.classList.add('typing');
+      ensureRunning();
+    }
+
+    function schedule() {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(updateTarget);
+    }
+
+    function emitTrail(from, to) {
       const dx = to.x - from.x;
       const dy = to.y - from.y;
       const dist = Math.sqrt(dx*dx + dy*dy);
-      if (dist < 0.5) return;
+      if (dist < 0.6) return;
 
-      // Big jump => brighter, longer-lived comet ribbon
       const bigJump = dist > 60;
       const veryBig = dist > 180;
-      const life = bigJump ? (veryBig ? 0.55 : 0.42) : 0.26;
-      const width = bigJump ? (veryBig ? 10 : 7) : 4;
-      const alpha = bigJump ? (veryBig ? 0.55 : 0.42) : 0.22;
-      const glow = bigJump ? (veryBig ? 22 : 14) : 8;
-
       trail.push({
         x: from.x, y: from.y, h: from.h,
         tx: to.x, ty: to.y, th: to.h,
         age: 0,
-        life,
-        width,
-        alpha,
-        glow,
+        life: bigJump ? (veryBig ? 0.42 : 0.32) : 0.20,
+        width: bigJump ? (veryBig ? 8 : 6) : 3.5,
+        alpha: bigJump ? (veryBig ? 0.45 : 0.34) : 0.18,
         bigJump
       });
-
-      // Limit trail size
-      if (trail.length > 28) trail.splice(0, trail.length - 28);
+      if (trail.length > 18) trail.splice(0, trail.length - 18);
     }
 
     function draw() {
-      resizeCanvas();
       const w = shell.clientWidth;
       const h = shell.clientHeight;
       ctx.clearRect(0, 0, w, h);
-
       if (trail.length === 0) return;
+
+      const core = 'rgba(255,255,255,';
+      const glowCol = 'rgba(255,255,255,';
 
       for (const seg of trail) {
         const t = seg.age / seg.life;
-        const ease = 1 - Math.pow(1 - t, 2);
         const inv = 1 - t;
+        if (inv <= 0) continue;
+        const ease = 1 - Math.pow(1 - t, 2);
         const alpha = seg.alpha * inv;
 
-        // Ribbon from old to current interpolated point (elastic tail)
-        const headX = seg.x + (seg.tx - seg.x) * Math.min(1, ease * 1.15);
-        const headY = seg.y + (seg.ty - seg.y) * Math.min(1, ease * 1.15);
+        const headX = seg.x + (seg.tx - seg.x) * Math.min(1, ease * 1.1);
+        const headY = seg.y + (seg.ty - seg.y) * Math.min(1, ease * 1.1);
         const tailX = seg.x + (seg.tx - seg.x) * Math.max(0, ease - 0.18);
         const tailY = seg.y + (seg.ty - seg.y) * Math.max(0, ease - 0.18);
         const headH = seg.h + (seg.th - seg.h) * Math.min(1, ease * 1.1);
@@ -2575,47 +2573,34 @@
         const dx = headX - tailX;
         const dy = headY - tailY;
         const len = Math.sqrt(dx*dx + dy*dy);
-        if (len < 0.3) continue;
+        if (len < 0.4) continue;
 
-        // Draw a soft glowing ribbon as a thick line with round caps
-        const isLight = document.body.classList.contains('theme-light');
-        const core = isLight ? 'rgba(20,20,20,' : 'rgba(255,255,255,';
-        const glowCol = isLight ? 'rgba(0,0,0,' : 'rgba(255,255,255,';
+        const cx = (tailX + headX) / 2 + (dy * 0.03);
+        const cy = (tailY + headY) / 2 - (dx * 0.015) + ((tailH + headH) / 4);
 
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Outer glow
-        ctx.strokeStyle = glowCol + (alpha * 0.35) + ')';
-        ctx.lineWidth = seg.width + 6 * inv;
-        ctx.shadowColor = glowCol + (alpha * 0.7) + ')';
-        ctx.shadowBlur = seg.glow * inv;
+        ctx.strokeStyle = glowCol + (alpha * 0.25) + ')';
+        ctx.lineWidth = Math.max(2, seg.width + 4 * inv);
         ctx.beginPath();
         ctx.moveTo(tailX + 1, tailY + tailH / 2);
-        // Slight curve for elasticity
-        const cx = (tailX + headX) / 2 + (dy * 0.04);
-        const cy = (tailY + headY) / 2 - (dx * 0.02) + ((tailH + headH) / 4);
         ctx.quadraticCurveTo(cx, cy, headX + 1, headY + headH / 2);
         ctx.stroke();
 
-        // Core ribbon
-        ctx.shadowBlur = seg.glow * 0.5 * inv;
-        ctx.strokeStyle = core + (alpha * 0.85) + ')';
+        ctx.strokeStyle = core + (alpha * 0.9) + ')';
         ctx.lineWidth = Math.max(1.5, seg.width * inv);
         ctx.beginPath();
         ctx.moveTo(tailX + 1, tailY + tailH / 2);
         ctx.quadraticCurveTo(cx, cy, headX + 1, headY + headH / 2);
         ctx.stroke();
 
-        // Comet head sparkle on big jumps
-        if (seg.bigJump && t < 0.7) {
-          const ha = alpha * (0.9 - t);
+        if (seg.bigJump && t < 0.6) {
+          const ha = alpha * (0.8 - t);
           ctx.fillStyle = core + ha + ')';
-          ctx.shadowColor = glowCol + ha + ')';
-          ctx.shadowBlur = 18 * inv;
           ctx.beginPath();
-          ctx.ellipse(headX + 1, headY + headH / 2, Math.max(2, 4 * inv), Math.max(2, headH * 0.35), 0, 0, Math.PI * 2);
+          ctx.ellipse(headX + 1, headY + headH / 2, Math.max(1.5, 3.5 * inv), Math.max(1.5, headH * 0.28), 0, 0, Math.PI * 2);
           ctx.fill();
         }
 
@@ -2624,93 +2609,87 @@
     }
 
     function tick(ts) {
-      rafId = requestAnimationFrame(tick);
       if (!lastTs) lastTs = ts;
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
 
-      if (!visible) {
-        // decay trail anyway
-        for (let i = trail.length - 1; i >= 0; i--) {
-          trail[i].age += dt;
-          if (trail[i].age >= trail[i].life) trail.splice(i, 1);
+      let needsMore = false;
+
+      if (visible) {
+        const dx = target.x - current.x;
+        const dy = target.y - current.y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        const prev = { ...current };
+
+        if (dist > 0.35) {
+          const speed = dist > 120 ? 18 : dist > 40 ? 14 : 11;
+          const factor = 1 - Math.exp(-speed * dt);
+          current.x += dx * factor;
+          current.y += dy * factor;
+          current.h += (target.h - current.h) * (1 - Math.exp(-14 * dt));
+          emitTrail(prev, current);
+          needsMore = true;
+        } else if (dist !== 0) {
+          current.x = target.x;
+          current.y = target.y;
+          current.h = target.h;
         }
-        draw();
-        return;
+
+        caret.style.left = current.x + 'px';
+        caret.style.top = current.y + 'px';
+        caret.style.height = Math.max(14, current.h) + 'px';
+        const outOfView = current.y < -4 || current.y > shell.clientHeight - 4;
+        caret.style.opacity = outOfView ? '0' : (shell.classList.contains('typing') ? '1' : '');
+
+        const stretch = Math.min(10, dist * 0.08);
+        if (stretch > 0.5) {
+          const horizontalness = Math.abs(dx) / (Math.abs(dx) + Math.abs(dy) + 0.001);
+          caret.style.width = (2 + stretch * horizontalness * 0.6).toFixed(2) + 'px';
+        } else {
+          caret.style.width = '2px';
+        }
+
+        if (performance.now() > typingUntil) {
+          shell.classList.remove('typing');
+        } else {
+          needsMore = true;
+        }
       }
 
-      // Smooth caret movement (lerp). Faster when far (comet jump), softer when close.
-      const dx = target.x - current.x;
-      const dy = target.y - current.y;
-      const dist = Math.sqrt(dx*dx + dy*dy);
-
-      const speed = dist > 120 ? 18 : dist > 40 ? 14 : 11;
-      const factor = 1 - Math.exp(-speed * dt);
-      const prev = { ...current };
-      current.x += dx * factor;
-      current.y += dy * factor;
-      current.h += (target.h - current.h) * (1 - Math.exp(-14 * dt));
-
-      // Emit trail segments when moving noticeably
-      const moveDist = Math.sqrt(Math.pow(current.x - prev.x, 2) + Math.pow(current.y - prev.y, 2));
-      if (moveDist > 0.4) {
-        emitTrail(prev, current, dt);
-      } else if (dist > 0.8) {
-        // still approaching target
-        emitTrail(prev, current, dt);
-      }
-
-      // Age trail
       for (let i = trail.length - 1; i >= 0; i--) {
         trail[i].age += dt;
         if (trail[i].age >= trail[i].life) trail.splice(i, 1);
       }
-
-      // Position fake caret
-      caret.style.left = current.x + 'px';
-      caret.style.top = current.y + 'px';
-      caret.style.height = Math.max(14, current.h) + 'px';
-      const outOfView = current.y < -4 || current.y > shell.clientHeight - 4;
-      caret.style.opacity = outOfView ? '0' : (shell.classList.contains('typing') ? '1' : '');
-
-      // Stretch caret slightly during movement for elastic feel
-      const stretch = Math.min(10, dist * 0.08 + moveDist * 0.35);
-      if (stretch > 0.5) {
-        const angle = Math.atan2(dy, dx) * 180 / Math.PI;
-        // keep mostly vertical caret but add slight width stretch on horizontal jumps
-        const horizontalness = Math.abs(dx) / (Math.abs(dx) + Math.abs(dy) + 0.001);
-        const w = 2 + stretch * horizontalness * 0.6;
-        caret.style.width = w.toFixed(2) + 'px';
-        caret.style.borderRadius = '2px';
-      } else {
-        caret.style.width = '2px';
-      }
-
-      // typing blink control
-      if (performance.now() > typingUntil) {
-        shell.classList.remove('typing');
-      }
+      if (trail.length > 0) needsMore = true;
 
       draw();
+
+      if (needsMore) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+        lastTs = 0;
+      }
     }
 
     function show() {
       visible = true;
       shell.classList.add('focused');
+      resizeCanvas();
       updateTarget();
       current = { ...target };
       caret.style.opacity = '1';
+      ensureRunning();
     }
 
     function hide() {
       visible = false;
       shell.classList.remove('focused', 'typing');
       caret.style.opacity = '0';
+      ensureRunning();
     }
 
-    // Event wiring
-    const schedule = () => { requestAnimationFrame(updateTarget); };
-    textarea.addEventListener('focus', () => { show(); schedule(); });
+    textarea.addEventListener('focus', () => { show(); });
     textarea.addEventListener('blur', hide);
     textarea.addEventListener('input', schedule);
     textarea.addEventListener('keydown', schedule);
@@ -2719,24 +2698,20 @@
     textarea.addEventListener('mouseup', schedule);
     textarea.addEventListener('select', schedule);
     textarea.addEventListener('scroll', schedule);
-    window.addEventListener('resize', () => { resizeCanvas(); schedule(); });
+    window.addEventListener('resize', () => { resizeCanvas(); schedule(); }, { passive: true });
 
-    // Observe size changes (textarea auto-resize)
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => { resizeCanvas(); schedule(); });
       ro.observe(textarea);
       ro.observe(shell);
     }
 
-    // Initial
     resizeCanvas();
-    updateTarget();
     current = { ...target };
     shell.classList.add('caret-ready');
-    rafId = requestAnimationFrame(tick);
+    draw();
 
-    // Expose for debugging/cleanup if needed
-    window.__femboyCaretTrail = { stop() { if (rafId) cancelAnimationFrame(rafId); } };
+    window.__femboyCaretTrail = { stop() { if (rafId) cancelAnimationFrame(rafId); rafId = null; } };
   }
 
   // --------------------------------------------------
@@ -3101,7 +3076,10 @@
     });
   }
 
+  let _didInit = false;
   async function init() {
+    if (_didInit) return;
+    _didInit = true;
     loadStore();
     bindEvents();
     applySettingsToUI();
@@ -3147,7 +3125,7 @@
     }, 300);
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.1 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.2 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   if (document.readyState === 'loading') {
