@@ -720,6 +720,15 @@
     html = html.replace(/(^|[^\*])\*([^\n*]+?)\*(?!\*)/g, '$1<em>$2</em>');
     html = html.replace(/(^|[^_])_([^\n_]+?)_(?!_)/g, '$1<em>$2</em>');
 
+    // Strikethrough
+    html = html.replace(/~~([^~\n]+?)~~/g, '<del>$1</del>');
+
+    // Images ![alt](url)
+    html = html.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (_m, alt, url) => {
+      const safeUrl = url.replace(/"/g, '&quot;');
+      return `<img src="${safeUrl}" alt="${alt}" class="md-image" loading="lazy" />`;
+    });
+
     // Links [text](url)
     html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, url) => {
       const safeUrl = url.replace(/"/g, '&quot;');
@@ -749,12 +758,39 @@
       return `<ol>${items}</ol>`;
     });
 
+    // Tables
+    const renderTableBlock = (block) => {
+      const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2) return null;
+      const isTableLine = (l) => /^\|.*\|$/.test(l);
+      if (!lines.every(isTableLine)) return null;
+      const parseRow = (l) => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+      const header = parseRow(lines[0]);
+      const sep = parseRow(lines[1]);
+      const looksSep = sep.length > 0 && sep.every(c => /^:?-{3,}:?$/.test(c.replace(/\s+/g,'')));
+      if (!looksSep) return null;
+      const aligns = sep.map(c => {
+        const t = c.replace(/\s+/g,'');
+        const left = t.startsWith(':');
+        const right = t.endsWith(':');
+        if (left && right) return 'center';
+        if (right) return 'right';
+        return 'left';
+      });
+      const rows = lines.slice(2).map(parseRow);
+      const th = header.map((c,i)=>`<th style="text-align:${aligns[i]||'left'}">${c}</th>`).join('');
+      const body = rows.map(r => `<tr>${r.map((c,i)=>`<td style="text-align:${aligns[i]||'left'}">${c}</td>`).join('')}</tr>`).join('');
+      return `<div class="table-wrap"><table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`;
+    };
+
     // Paragraphs / line breaks
     // Split by double newlines into blocks, but keep block elements intact
     const blocks = html.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
     html = blocks.map(block => {
       if (/^@@CODEBLOCK\d+@@$/.test(block)) return block;
       if (/^<(h\d|ul|ol|li|blockquote|hr|pre|table|div)/i.test(block)) return block;
+      const table = renderTableBlock(block);
+      if (table) return table;
       // Single line breaks inside paragraph
       const withBreaks = block.replace(/\n/g, '<br />');
       return `<p>${withBreaks}</p>`;
@@ -979,6 +1015,30 @@
     `;
   }
 
+  function renderToolEvents(events) {
+    const list = Array.isArray(events) ? events : [];
+    if (!list.length) return '';
+    const items = list.map(ev => {
+      const status = ev.status || 'done';
+      const statusText = status === 'running' ? 'выполняется' : (status === 'error' ? 'ошибка' : 'готово');
+      const label = escapeHtml(ev.label || toolActionLabel(ev.name, ev.args || {}));
+      const detail = escapeHtml(toolDetailText(ev.name, ev.args || {}, ev.result));
+      const openAttr = status === 'running' ? '' : ''; // keep closed by default, user can open
+      const idAttr = ev.id ? ` data-tool-id="${escapeHtml(ev.id)}"` : '';
+      return `
+        <details class="tool-event tool-event-${escapeHtml(status)}"${idAttr}${openAttr}>
+          <summary class="tool-event-summary">
+            <span class="tool-event-dot" aria-hidden="true"></span>
+            <span class="tool-event-label">${label}</span>
+            <span class="tool-event-status">${statusText}</span>
+          </summary>
+          <div class="tool-event-detail">${detail ? `<pre>${detail}</pre>` : '<div class="tool-event-empty">Нет деталей</div>'}</div>
+        </details>
+      `;
+    }).join('');
+    return `<div class="tool-events">${items}</div>`;
+  }
+
   function createMessageElement(msg) {
     const el = document.createElement('div');
     el.className = `message ${msg.role === 'user' ? 'user' : 'assistant'}${msg.error ? ' error' : ''}`;
@@ -1040,11 +1100,12 @@
       }
       const isStreaming = !!msg.pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === msg.id);
       const reasoningHtml = renderReasoningBlock(reasoning, !!isStreaming && !!reasoning);
+      const toolEventsHtml = renderToolEvents(msg.toolEvents);
       const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
       const contentHtml = visible
         ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-        : (isStreaming ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
-      bubble.innerHTML = `${reasoningHtml}${contentHtml}`;
+        : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+      bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
     }
 
     body.appendChild(meta);
@@ -1089,16 +1150,28 @@
 
     const prevReasoning = bubble.querySelector('.reasoning-block');
     const reasoningWasOpen = prevReasoning ? prevReasoning.open : null;
+    const toolOpenState = {};
+    bubble.querySelectorAll('.tool-event').forEach((el) => {
+      const id = el.getAttribute('data-tool-id');
+      if (id) toolOpenState[id] = el.open;
+    });
+
+    const msg = (state._streamingMsg && state._streamingMsg.id === messageId) ? state._streamingMsg : (getActiveChat()?.messages?.find(m => m.id === messageId) || null);
+    const toolEventsHtml = renderToolEvents(msg?.toolEvents);
 
     const reasoningHtml = renderReasoningBlock(reason, !!isStreaming && !!reason);
     const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
     const contentHtml = visible
       ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-      : ((isStreaming && reason) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+      : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
 
-    bubble.innerHTML = `${reasoningHtml}${contentHtml}`;
+    bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
     const newReasoning = bubble.querySelector('.reasoning-block');
     if (newReasoning && reasoningWasOpen !== null) newReasoning.open = reasoningWasOpen;
+    bubble.querySelectorAll('.tool-event').forEach((el) => {
+      const id = el.getAttribute('data-tool-id');
+      if (id && Object.prototype.hasOwnProperty.call(toolOpenState, id)) el.open = toolOpenState[id];
+    });
   }
 
   // --------------------------------------------------
@@ -2167,8 +2240,52 @@
       case 'edit_file': return `Редактирую файл: ${a.path || ''}`;
       case 'search_in_files': return `Ищу в файлах: ${a.query || ''}`;
       case 'run_command': return `Запускаю команду: ${String(a.command || '').slice(0, 80)}`;
-      default: return `Инструмент: ${name}`;
+      default: return `Действие: ${name}`;
     }
+  }
+
+  function toolActionLabel(name, args) {
+    const a = args || {};
+    switch (name) {
+      case 'list_dir': return `Просмотр папки${a.path ? `: ${a.path}` : ''}`;
+      case 'read_file': return `Чтение файла${a.path ? `: ${a.path}` : ''}`;
+      case 'write_file': return `Запись файла${a.path ? `: ${a.path}` : ''}`;
+      case 'edit_file': return `Редактирование файла${a.path ? `: ${a.path}` : ''}`;
+      case 'search_in_files': return `Поиск по проекту${a.query ? `: ${a.query}` : ''}`;
+      case 'run_command': return 'Выполнение команды';
+      default: return 'Действие';
+    }
+  }
+
+  function toolDetailText(name, args, result) {
+    const a = args || {};
+    let out = '';
+    if (name === 'run_command') {
+      if (a.command) out += `Команда:\n${a.command}\n\n`;
+      if (result && typeof result === 'object') {
+        if (result.stdout) out += `Вывод:\n${result.stdout}\n\n`;
+        if (result.stderr) out += `Ошибки:\n${result.stderr}\n\n`;
+        if (typeof result.exitCode === 'number') out += `Код выхода: ${result.exitCode}\n`;
+        if (result.error) out += `Ошибка: ${result.error}\n`;
+      } else if (result != null) {
+        out += String(result);
+      }
+      return out.trim();
+    }
+    if (a.path) out += `Путь: ${a.path}\n`;
+    if (name === 'search_in_files' && a.query) out += `Запрос: ${a.query}\n`;
+    if (name === 'edit_file') {
+      if (a.oldText) out += `\nБыло:\n${String(a.oldText).slice(0, 1200)}\n`;
+      if (a.newText) out += `\nСтало:\n${String(a.newText).slice(0, 1200)}\n`;
+    }
+    if (name === 'write_file' && typeof a.content === 'string') {
+      out += `\nСодержимое:\n${a.content.slice(0, 2000)}${a.content.length > 2000 ? '\n...[обрезано]' : ''}\n`;
+    }
+    if (result != null) {
+      const r = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+      out += `\nРезультат:\n${r.slice(0, 4000)}${r.length > 4000 ? '\n...[обрезано]' : ''}`;
+    }
+    return out.trim();
   }
 
   function buildToolSystemPrefix() {
@@ -2270,7 +2387,8 @@
         }
         if (!toolUses.length) {
           const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
-          return prefix + (finalText || '(пустой ответ)');
+          const fallback = (Array.isArray(assistantMsg.toolEvents) && assistantMsg.toolEvents.length) ? 'Готово.' : '(пустой ответ)';
+          return prefix + (finalText || fallback);
         }
         // append assistant tool_use message
         const assistantToolCalls = toolUses.map(tu => ({
@@ -2286,19 +2404,21 @@
           const name = tu.name;
           const args = tu.input || {};
           onStatus(toolStatusLabel(name, args));
-          const argsShort = JSON.stringify(args);
-          toolLog += `\n\n> 🛠 **${name}**\n> ${argsShort.length > 220 ? argsShort.slice(0,220) + '…' : argsShort}`;
-          assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
+          if (!Array.isArray(assistantMsg.toolEvents)) assistantMsg.toolEvents = [];
+          const ev = { id: uid(), name, args, status: 'running', result: null, label: toolActionLabel(name, args) };
+          assistantMsg.toolEvents.push(ev);
+          assistantMsg.content = finalText;
           scheduleAssistantRender(assistantMsg);
           let result;
           try {
             result = await executeProjectTool(name, args);
+            ev.status = 'done';
+            ev.result = result;
           } catch (e) {
-            result = { error: String(e?.message || e) };
+            ev.status = 'error';
+            ev.result = { error: String(e?.message || e) };
+            result = ev.result;
           }
-          const resText = typeof result === 'string' ? result : JSON.stringify(result);
-          toolLog += `\n> Результат: ${resText.length > 260 ? resText.slice(0,260) + '…' : resText}`;
-          assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
           scheduleAssistantRender(assistantMsg);
           messages.push({ role: 'tool', tool_call_id: tu.id, name, content: JSON.stringify(result) });
         }
@@ -2330,7 +2450,8 @@
 
       if (!toolCalls.length) {
         const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
-        return prefix + (finalText || '(пустой ответ)');
+        const fallback = (Array.isArray(assistantMsg.toolEvents) && assistantMsg.toolEvents.length) ? 'Готово.' : '(пустой ответ)';
+        return prefix + (finalText || fallback);
       }
 
       messages = [...messages, { role: 'assistant', content: text || '', tool_calls: toolCalls }];
@@ -2341,19 +2462,21 @@
         const name = tc?.function?.name || tc?.name || '';
         const args = safeJsonParse(tc?.function?.arguments) || tc?.function?.arguments || {};
         onStatus(toolStatusLabel(name, args));
-        const argsShort = JSON.stringify(args);
-        toolLog += `\n\n> 🛠 **${name}**\n> ${argsShort.length > 220 ? argsShort.slice(0,220) + '…' : argsShort}`;
-        assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
+        if (!Array.isArray(assistantMsg.toolEvents)) assistantMsg.toolEvents = [];
+        const ev = { id: uid(), name, args, status: 'running', result: null, label: toolActionLabel(name, args) };
+        assistantMsg.toolEvents.push(ev);
+        assistantMsg.content = finalText;
         scheduleAssistantRender(assistantMsg);
         let result;
         try {
           result = await executeProjectTool(name, args);
+          ev.status = 'done';
+          ev.result = result;
         } catch (e) {
-          result = { error: String(e?.message || e) };
+          ev.status = 'error';
+          ev.result = { error: String(e?.message || e) };
+          result = ev.result;
         }
-        const resText = typeof result === 'string' ? result : JSON.stringify(result);
-        toolLog += `\n> Результат: ${resText.length > 260 ? resText.slice(0,260) + '…' : resText}`;
-        assistantMsg.content = (finalText ? finalText + '\n\n' : '') + `_Выполняю инструменты..._` + toolLog;
         scheduleAssistantRender(assistantMsg);
         messages.push({
           role: 'tool',
@@ -3209,8 +3332,8 @@
 
       // Asymmetric decay: leading corners fast, trailing corners slow.
       const jump = Math.min(1, dist / 180);
-      const tauMin = 0.03 + jump * 0.03;   // very fast front edge
-      const tauMax = 0.16 + jump * 0.28;   // slower tail
+      const tauMin = 0.028 + jump * 0.025;  // very fast front edge
+      const tauMax = 0.20 + jump * 0.32;    // slower tail for visible comet
 
       // Determine leading/trailing by projecting corner offset onto movement direction.
       const dirX = dx / (dist || 1);
@@ -3260,7 +3383,19 @@
       ctx.lineTo(corners[2].x, corners[2].y);
       ctx.lineTo(corners[3].x, corners[3].y);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.fill();
+
+      // Soft inner core for a nicer comet feel
+      const ix = (i) => corners[i].x + (target[i].x - corners[i].x) * 0.18;
+      const iy = (i) => corners[i].y + (target[i].y - corners[i].y) * 0.18;
+      ctx.beginPath();
+      ctx.moveTo(ix(0), iy(0));
+      ctx.lineTo(ix(1), iy(1));
+      ctx.lineTo(ix(2), iy(2));
+      ctx.lineTo(ix(3), iy(3));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
       ctx.fill();
       ctx.restore();
     }
@@ -3881,14 +4016,14 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.6 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.7 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {
     const splash = document.getElementById('splash');
     if (!splash || splash.classList.contains('hidden')) return;
-    setTimeout(() => splash.classList.add('hidden'), 950);
-    setTimeout(() => { try { splash.remove(); } catch {} }, 1500);
+    setTimeout(() => splash.classList.add('hidden'), 1900);
+    setTimeout(() => { try { splash.remove(); } catch {} }, 2600);
   }
 
   if (document.readyState === 'loading') {
