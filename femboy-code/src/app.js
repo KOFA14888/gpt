@@ -735,6 +735,22 @@
       return `<a href="${safeUrl}" data-external-link="true">${label}</a>`;
     });
 
+    // Task lists
+    html = html.replace(/((?:^(?:\s*[-*+]\s+\[(?: |x|X)\]\s+.+)\n?)+)/gm, (block) => {
+      const items = block
+        .trim()
+        .split('\n')
+        .map(line => {
+          const m = line.match(/^\s*[-*+]\s+\[( |x|X)\]\s+(.+)$/);
+          if (!m) return '';
+          const checked = m[1].toLowerCase() === 'x';
+          return `<li class="task-item"><label class="task-label"><input type="checkbox" disabled ${checked ? 'checked' : ''} /><span>${m[2].trim()}</span></label></li>`;
+        })
+        .filter(Boolean)
+        .join('');
+      return `<ul class="task-list">${items}</ul>`;
+    });
+
     // Lists (unordered/ordered) - simple block handling
     html = html.replace(/((?:^(?:\s*[-*+]\s+.+)\n?)+)/gm, (block) => {
       const items = block
@@ -782,6 +798,10 @@
       const body = rows.map(r => `<tr>${r.map((c,i)=>`<td style="text-align:${aligns[i]||'left'}">${c}</td>`).join('')}</tr>`).join('');
       return `<div class="table-wrap"><table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`;
     };
+
+    // Ensure tables are separated into their own blocks
+    html = html.replace(/(^[^\n|].*\n)(\|.+\|\s*\n\|[-:| ]+\|)/gm, '$1\n$2');
+    html = html.replace(/(\|[-:| ]+\|(?:\n\|.+\|)+)(\n[^\n|].*)/gm, '$1\n$2');
 
     // Paragraphs / line breaks
     // Split by double newlines into blocks, but keep block elements intact
@@ -2234,26 +2254,50 @@
   function toolStatusLabel(name, args) {
     const a = args || {};
     switch (name) {
-      case 'list_dir': return `Смотрю папку: ${a.path || '.'}`;
-      case 'read_file': return `Читаю файл: ${a.path || ''}`;
-      case 'write_file': return `Пишу файл: ${a.path || ''}`;
-      case 'edit_file': return `Редактирую файл: ${a.path || ''}`;
-      case 'search_in_files': return `Ищу в файлах: ${a.query || ''}`;
-      case 'run_command': return `Запускаю команду: ${String(a.command || '').slice(0, 80)}`;
-      default: return `Действие: ${name}`;
+      case 'list_dir': return `Смотрю папку${a.path ? `: ${a.path}` : ''}`;
+      case 'read_file': return `Читаю файл${a.path ? `: ${a.path}` : ''}`;
+      case 'write_file': return `Записываю файл${a.path ? `: ${a.path}` : ''}`;
+      case 'edit_file': return `Редактирую файл${a.path ? `: ${a.path}` : ''}`;
+      case 'search_in_files': return `Ищу по проекту${a.query ? `: ${a.query}` : ''}`;
+      case 'run_command': return describeCommand(a.command);
+      default: return 'Выполняю действие';
     }
+  }
+
+  function describeCommand(cmd) {
+    const c = String(cmd || '').trim();
+    const lc = c.toLowerCase();
+    if (!c) return 'Выполняю команду';
+    if (/^(npm|pnpm|yarn)\s+(install|i)\b/.test(lc)) return 'Устанавливаю зависимости';
+    if (/^(npm|pnpm|yarn)\s+run\s+build\b/.test(lc)) return 'Собираю проект';
+    if (/^(npm|pnpm|yarn)\s+run\s+dev\b|^(npm|pnpm|yarn)\s+start\b/.test(lc)) return 'Запускаю проект';
+    if (/^(npm|pnpm|yarn)\s+run\s+test\b|^pytest\b|^npm\s+test\b/.test(lc)) return 'Запускаю тесты';
+    if (/^(npm|pnpm|yarn)\s+run\s+lint\b|^eslint\b/.test(lc)) return 'Проверяю код';
+    if (/^git\s+status\b/.test(lc)) return 'Проверяю изменения в git';
+    if (/^git\s+diff\b/.test(lc)) return 'Смотрю отличия в коде';
+    if (/^git\s+add\b/.test(lc)) return 'Подготавливаю файлы к сохранению';
+    if (/^git\s+commit\b/.test(lc)) return 'Сохраняю изменения в git';
+    if (/^git\s+push\b/.test(lc)) return 'Отправляю изменения';
+    if (/^git\s+pull\b/.test(lc)) return 'Подтягиваю изменения';
+    if (/^ls\b|^dir\b|^find\b|^tree\b/.test(lc)) return 'Смотрю файлы проекта';
+    if (/^cat\b|^type\b|^Get-Content\b/i.test(c)) return 'Смотрю содержимое файла';
+    if (/^mkdir\b/.test(lc)) return 'Создаю папку';
+    if (/^rm\b|^del\b|^Remove-Item\b/i.test(c)) return 'Удаляю файл или папку';
+    if (/^node\s+--check\b/.test(lc)) return 'Проверяю синтаксис';
+    if (/^python\b.*\b-m\s+py_compile\b/.test(lc)) return 'Проверяю синтаксис';
+    return 'Выполняю команду в проекте';
   }
 
   function toolActionLabel(name, args) {
     const a = args || {};
     switch (name) {
-      case 'list_dir': return `Просмотр папки${a.path ? `: ${a.path}` : ''}`;
-      case 'read_file': return `Чтение файла${a.path ? `: ${a.path}` : ''}`;
-      case 'write_file': return `Запись файла${a.path ? `: ${a.path}` : ''}`;
-      case 'edit_file': return `Редактирование файла${a.path ? `: ${a.path}` : ''}`;
-      case 'search_in_files': return `Поиск по проекту${a.query ? `: ${a.query}` : ''}`;
-      case 'run_command': return 'Выполнение команды';
-      default: return 'Действие';
+      case 'list_dir': return `Смотрю папку${a.path ? ` «${a.path}»` : ''}`;
+      case 'read_file': return `Читаю файл${a.path ? ` «${a.path}»` : ''}`;
+      case 'write_file': return `Записываю файл${a.path ? ` «${a.path}»` : ''}`;
+      case 'edit_file': return `Редактирую файл${a.path ? ` «${a.path}»` : ''}`;
+      case 'search_in_files': return `Ищу по проекту${a.query ? `: «${a.query}»` : ''}`;
+      case 'run_command': return describeCommand(a.command);
+      default: return 'Выполняю действие';
     }
   }
 
@@ -2282,8 +2326,36 @@
       out += `\nСодержимое:\n${a.content.slice(0, 2000)}${a.content.length > 2000 ? '\n...[обрезано]' : ''}\n`;
     }
     if (result != null) {
-      const r = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
-      out += `\nРезультат:\n${r.slice(0, 4000)}${r.length > 4000 ? '\n...[обрезано]' : ''}`;
+      if (name === 'list_dir' && result && typeof result === 'object') {
+        const entries = Array.isArray(result.entries) ? result.entries : [];
+        out += `\nНайдено элементов: ${entries.length}`;
+        if (entries.length) out += `\n${entries.slice(0, 200).map(e => `- ${e.path || e.name || e}`).join('\n')}${entries.length > 200 ? '\n...[обрезано]' : ''}`;
+      } else if (name === 'read_file' && result && typeof result === 'object') {
+        if (typeof result.bytes === 'number') out += `\nРазмер: ${result.bytes} байт\n`;
+        const content = typeof result.content === 'string' ? result.content : '';
+        if (content) out += `\nСодержимое:\n${content.slice(0, 4000)}${content.length > 4000 ? '\n...[обрезано]' : ''}`;
+      } else if (name === 'search_in_files' && result && typeof result === 'object') {
+        const matches = Array.isArray(result.matches) ? result.matches : (Array.isArray(result.results) ? result.results : []);
+        if (matches.length) {
+          out += `\nСовпадения (${matches.length}):\n${matches.slice(0, 100).map(m => {
+            if (typeof m === 'string') return `- ${m}`;
+            const p = m.path || m.file || '';
+            const line = m.line ? `:${m.line}` : '';
+            const text = m.text ? ` — ${String(m.text).trim().slice(0, 180)}` : '';
+            return `- ${p}${line}${text}`;
+          }).join('\n')}${matches.length > 100 ? '\n...[обрезано]' : ''}`;
+        } else {
+          out += `\nСовпадений не найдено.`;
+        }
+      } else if ((name === 'write_file' || name === 'edit_file') && result && typeof result === 'object') {
+        if (result.ok) out += `\nГотово.`;
+        if (result.path) out += `\nФайл: ${result.path}`;
+        if (typeof result.bytes === 'number') out += `\nРазмер: ${result.bytes} байт`;
+        if (result.error) out += `\nОшибка: ${result.error}`;
+      } else {
+        const r = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+        out += `\nРезультат:\n${r.slice(0, 4000)}${r.length > 4000 ? '\n...[обрезано]' : ''}`;
+      }
     }
     return out.trim();
   }
@@ -3318,9 +3390,9 @@
 
       // Thresholds (Kitty-like): show trail when cursor rested before move,
       // or when it's a meaningful jump. Tiny moves are snapped.
-      const restedEnough = sinceLastMove >= 35;
-      const bigJump = dist >= 18;
-      const shouldTrail = !forceSnap && dist >= 2 && (restedEnough || bigJump);
+      const restedEnough = sinceLastMove >= 30;
+      const bigJump = dist >= 14;
+      const shouldTrail = !forceSnap && dist >= 1.5 && (restedEnough || bigJump || dist >= 4);
 
       if (!shouldTrail) {
         // Snap corners (no visible smear) for tiny moves / first placement.
@@ -3331,9 +3403,10 @@
       }
 
       // Asymmetric decay: leading corners fast, trailing corners slow.
-      const jump = Math.min(1, dist / 180);
-      const tauMin = 0.028 + jump * 0.025;  // very fast front edge
-      const tauMax = 0.20 + jump * 0.32;    // slower tail for visible comet
+      // Bigger moves should leave a longer visible comet tail.
+      const jump = Math.min(1, dist / 220);
+      const tauMin = 0.022 + jump * 0.020;  // very fast front edge
+      const tauMax = 0.24 + jump * 0.40;    // slower tail for visible comet
 
       // Determine leading/trailing by projecting corner offset onto movement direction.
       const dirX = dx / (dist || 1);
@@ -3377,25 +3450,26 @@
       // Leading corners reach target fast, trailing corners lag, so the quad
       // stretches into a comet and then collapses.
       ctx.save();
+      // Outer tail (softer, lags more visually)
       ctx.beginPath();
       ctx.moveTo(corners[0].x, corners[0].y);
       ctx.lineTo(corners[1].x, corners[1].y);
       ctx.lineTo(corners[2].x, corners[2].y);
       ctx.lineTo(corners[3].x, corners[3].y);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.fill();
 
-      // Soft inner core for a nicer comet feel
-      const ix = (i) => corners[i].x + (target[i].x - corners[i].x) * 0.18;
-      const iy = (i) => corners[i].y + (target[i].y - corners[i].y) * 0.18;
+      // Inner core closer to target for a bright caret head + comet tail feel
+      const ix = (i) => corners[i].x + (target[i].x - corners[i].x) * 0.55;
+      const iy = (i) => corners[i].y + (target[i].y - corners[i].y) * 0.55;
       ctx.beginPath();
       ctx.moveTo(ix(0), iy(0));
       ctx.lineTo(ix(1), iy(1));
       ctx.lineTo(ix(2), iy(2));
       ctx.lineTo(ix(3), iy(3));
       ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
       ctx.fill();
       ctx.restore();
     }
@@ -4016,14 +4090,17 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.7 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.8 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {
     const splash = document.getElementById('splash');
     if (!splash || splash.classList.contains('hidden')) return;
-    setTimeout(() => splash.classList.add('hidden'), 1900);
-    setTimeout(() => { try { splash.remove(); } catch {} }, 2600);
+    const reduceMotion = !!(state.settings && state.settings.reduceMotion);
+    const delay = reduceMotion ? 2200 : 3400;
+    const removeDelay = delay + 900;
+    setTimeout(() => splash.classList.add('hidden'), delay);
+    setTimeout(() => { try { splash.remove(); } catch {} }, removeDelay);
   }
 
   if (document.readyState === 'loading') {
