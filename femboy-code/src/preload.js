@@ -23,8 +23,26 @@ contextBridge.exposeInMainWorld('femboy', {
   models: {
     list: (payload) => ipcRenderer.invoke('models:list', payload)
   },
+  fs: {
+    listDir: (payload) => ipcRenderer.invoke('fs:listDir', payload),
+    readFile: (payload) => ipcRenderer.invoke('fs:readFile', payload),
+    writeFile: (payload) => ipcRenderer.invoke('fs:writeFile', payload),
+    editFile: (payload) => ipcRenderer.invoke('fs:editFile', payload),
+    search: (payload) => ipcRenderer.invoke('fs:search', payload),
+    runCommand: (payload) => ipcRenderer.invoke('fs:runCommand', payload)
+  },
+  updates: {
+    check: () => ipcRenderer.invoke('updates:check'),
+    install: () => ipcRenderer.invoke('updates:install'),
+    onProgress: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('updates:progress', listener);
+      return () => ipcRenderer.removeListener('updates:progress', listener);
+    }
+  },
   chat: {
     request: (payload) => ipcRenderer.invoke('chat:request', payload),
+    requestOnce: (payload) => ipcRenderer.invoke('chat:requestOnce', payload),
     onChunk: (callback) => {
       const listener = (_event, data) => callback(data);
       ipcRenderer.on('chat:chunk', listener);

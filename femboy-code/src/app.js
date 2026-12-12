@@ -318,6 +318,8 @@
     apiKey: '',
     model: 'gpt-4o-mini',
     temperature: 0.7,
+    uiScale: 1,
+    modelByProvider: {},
     systemPrompt:
 `Ты — Femboy Code, минималистичный и полезный AI-ассистент для программирования.
 Отвечай ясно, по делу и дружелюбно. Давай рабочие решения, примеры кода и объяснения.
@@ -385,7 +387,9 @@
     sendIcon: $('sendIcon'),
     stopIcon: $('stopIcon'),
     statusText: $('statusText'),
-    composerModelSelect: $('composerModelSelect'),
+    btnComposerModel: $('btnComposerModel'),
+    composerModelMenu: $('composerModelMenu'),
+    composerModelLabel: $('composerModelLabel'),
     btnAttach: $('btnAttach'),
     fileInput: $('fileInput'),
     attachmentsRow: $('attachmentsRow'),
@@ -436,6 +440,10 @@
 
     // misc
     toast: $('toast'),
+    updateBanner: $('updateBanner'),
+    updateBannerText: $('updateBannerText'),
+    btnUpdateLater: $('btnUpdateLater'),
+    btnUpdateInstall: $('btnUpdateInstall'),
     bgImageA: $('bgImageA'),
     bgImageB: $('bgImageB')
   };
@@ -537,6 +545,10 @@
     if (!merged.model) merged.model = provider.defaultModel || DEFAULT_SETTINGS.model;
     merged.temperature = Math.min(2, Math.max(0, Number(merged.temperature)));
     if (!Number.isFinite(merged.temperature)) merged.temperature = DEFAULT_SETTINGS.temperature;
+    const uiScale = Number(merged.uiScale);
+    merged.uiScale = Number.isFinite(uiScale) ? Math.min(1.3, Math.max(0.8, uiScale)) : 1;
+    if (!merged.modelByProvider || typeof merged.modelByProvider !== 'object') merged.modelByProvider = {};
+    merged.baseUrl = String(merged.baseUrl || '').trim().replace(/\/+$/, '');
     return merged;
   }
 
@@ -1252,6 +1264,7 @@
 
     if (applyPreset) {
       state.availableModels = [...(provider.models || [])];
+      state.availableModelsProviderId = provider.id;
     }
     setModelSuggestions(provider.id);
     updateProviderHint(provider.id);
@@ -1262,7 +1275,10 @@
       else if (provider.id === 'custom') dom.settingBaseUrl.value = '';
 
       if (!keepModel) {
-        if (provider.defaultModel) {
+        const remembered = state.settings?.modelByProvider?.[provider.id];
+        if (remembered) {
+          dom.settingModel.value = remembered;
+        } else if (provider.defaultModel) {
           dom.settingModel.value = provider.defaultModel;
         } else if (provider.id === 'custom' && !dom.settingModel.value.trim()) {
           dom.settingModel.value = '';
@@ -1316,7 +1332,9 @@
     dom.settingModel.value = state.settings.model || '';
     dom.settingTemp.value = String(state.settings.temperature ?? 0.7);
     dom.settingSystem.value = state.settings.systemPrompt || '';
+    if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
     syncTempLabel();
+    syncUiScaleLabel();
     selectProvider(providerId, { applyPreset: false });
 
     // Restore actual values after selectProvider (which may adjust hints/placeholders)
@@ -1342,6 +1360,17 @@
     dom.tempValue.textContent = (Math.round(n * 100) / 100).toString();
   }
 
+  function syncUiScaleLabel() {
+    if (!dom.uiScaleValue || !dom.settingUiScale) return;
+    const n = Number(dom.settingUiScale.value || 1);
+    dom.uiScaleValue.textContent = Math.round(n * 100) + '%';
+  }
+
+  function applyUiScale(scale) {
+    const n = Math.min(1.3, Math.max(0.8, Number(scale) || 1));
+    document.documentElement.style.zoom = String(n);
+  }
+
   function saveSettingsFromForm() {
     const providerId = dom.settingProvider.value || 'custom';
     const provider = getProviderById(providerId);
@@ -1350,6 +1379,7 @@
     const model = dom.settingModel.value.trim() || provider.defaultModel || DEFAULT_SETTINGS.model;
     const temperature = Math.min(2, Math.max(0, parseFloat(dom.settingTemp.value)));
     const systemPrompt = dom.settingSystem.value.trim() || DEFAULT_SETTINGS.systemPrompt;
+    const uiScale = Math.min(1.3, Math.max(0.8, parseFloat(dom.settingUiScale?.value || '1') || 1));
 
     state.settings = {
       ...state.settings,
@@ -1358,11 +1388,17 @@
       apiKey,
       model,
       temperature: Number.isFinite(temperature) ? temperature : DEFAULT_SETTINGS.temperature,
-      systemPrompt
+      uiScale,
+      systemPrompt,
+      modelByProvider: {
+        ...(state.settings.modelByProvider || {}),
+        [provider.id]: model
+      }
     };
 
     saveStore();
     state.availableModels = [...(provider.models || [])];
+    state.availableModelsProviderId = provider.id;
     applySettingsToUI();
     closeSettings();
     showToast('Настройки сохранены');
@@ -1371,7 +1407,9 @@
 
   function resetSettings() {
     if (!confirm('Сбросить настройки к значениям по умолчанию?')) return;
-    state.settings = { ...DEFAULT_SETTINGS };
+    state.settings = { ...DEFAULT_SETTINGS, modelByProvider: {} };
+    state.availableModels = [];
+    state.availableModelsProviderId = null;
     saveStore();
     applySettingsToUI();
     openSettings();
@@ -1379,53 +1417,61 @@
   }
 
   function syncComposerModelSelect() {
-    const sel = dom.composerModelSelect;
-    if (!sel) return;
+    const menu = dom.composerModelMenu;
+    const label = dom.composerModelLabel;
+    const btn = dom.btnComposerModel;
+    if (!menu || !label || !btn) return;
+
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
     const current = String(state.settings.model || '').trim();
-    const base = Array.isArray(state.availableModels) && state.availableModels.length > 0
+    const ownPresets = Array.isArray(provider.models) ? provider.models : [];
+    const cached = (state.availableModelsProviderId === provider.id && Array.isArray(state.availableModels))
       ? state.availableModels
-      : (provider.models || []);
-    const models = [...new Set([...base, ...(current ? [current] : [])])].filter(Boolean);
+      : ownPresets;
+    const models = [...new Set([...(cached.length ? cached : ownPresets), ...(current ? [current] : [])])].filter(Boolean);
 
-    sel.innerHTML = '';
+    label.textContent = current || (models.length ? 'Выбрать модель' : 'Модель');
+    btn.title = current ? `Модель: ${current}` : 'Выбрать модель';
 
-    const ph = document.createElement('option');
-    ph.value = '';
-    ph.textContent = models.length ? 'Выбрать модель...' : 'Модель не настроена';
-    sel.appendChild(ph);
+    menu.innerHTML = '';
+    if (!models.length) {
+      const empty = document.createElement('div');
+      empty.className = 'composer-model-empty';
+      empty.textContent = 'Нет моделей. Открой Настройки.';
+      menu.appendChild(empty);
+      return;
+    }
 
     for (const m of models) {
-      const opt = document.createElement('option');
-      opt.value = m;
-      opt.textContent = m;
-      sel.appendChild(opt);
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'composer-model-item' + (m === current ? ' active' : '');
+      item.dataset.model = m;
+      item.innerHTML = `<span class="composer-model-item-name"></span>${m === current ? '<span class="composer-model-item-badge">активна</span>' : ''}`;
+      item.querySelector('.composer-model-item-name').textContent = m;
+      item.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setModelFromComposer(m);
+        closeComposerModelMenu();
+      });
+      menu.appendChild(item);
     }
+  }
 
-    // For custom provider, add a hint option to open settings
-    if (provider.id === 'custom' && models.length === 0) {
-      ph.textContent = current ? current : 'Указать модель в настройках...';
-      if (current) {
-        const opt = document.createElement('option');
-        opt.value = current;
-        opt.textContent = current;
-        sel.innerHTML = '';
-        sel.appendChild(opt);
-      }
-    }
+  function closeComposerModelMenu() {
+    dom.composerModelMenu?.classList.add('hidden');
+  }
 
-    if (current) {
-      // ensure exists
-      let has = Array.from(sel.options).some(o => o.value === current);
-      if (!has) {
-        const opt = document.createElement('option');
-        opt.value = current;
-        opt.textContent = current;
-        sel.appendChild(opt);
-      }
-      sel.value = current;
+  function toggleComposerModelMenu() {
+    if (!dom.composerModelMenu) return;
+    const willOpen = dom.composerModelMenu.classList.contains('hidden');
+    dom.searchPopup?.classList.remove('open');
+    if (willOpen) {
+      syncComposerModelSelect();
+      dom.composerModelMenu.classList.remove('hidden');
     } else {
-      sel.value = '';
+      dom.composerModelMenu.classList.add('hidden');
     }
   }
 
@@ -1433,17 +1479,28 @@
     const model = String(value || '').trim();
     if (!model) return;
     state.settings.model = model;
+    const providerId = state.settings.provider || detectProviderFromSettings(state.settings);
+    if (!state.settings.modelByProvider || typeof state.settings.modelByProvider !== 'object') {
+      state.settings.modelByProvider = {};
+    }
+    state.settings.modelByProvider[providerId] = model;
     saveStore();
     applySettingsToUI();
   }
 
   async function refreshModelsForCurrentProvider({ silent = true } = {}) {
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
-    // Seed from presets immediately
-    if (!state.availableModels.length) {
-      state.availableModels = [...(provider.models || [])];
-      syncComposerModelSelect();
+    const presetModels = Array.isArray(provider.models) ? provider.models : [];
+
+    // Reset stale cache when provider changed
+    if (state.availableModelsProviderId !== provider.id) {
+      state.availableModels = [...presetModels];
+      state.availableModelsProviderId = provider.id;
     }
+    if (!state.availableModels.length) {
+      state.availableModels = [...presetModels];
+    }
+    syncComposerModelSelect();
 
     const baseUrl = String(state.settings.baseUrl || provider.baseUrl || '').trim().replace(/\/+$/, '');
     const apiKey = String(state.settings.apiKey || '').trim();
@@ -1457,18 +1514,24 @@
         apiKey
       });
       const models = Array.isArray(result?.models) ? result.models : [];
+      const currentProviderId = state.settings.provider || detectProviderFromSettings(state.settings);
+      if (currentProviderId !== provider.id) return;
+
       if (models.length > 0) {
-        const merged = [...new Set([...(provider.models || []), ...models])].sort((a,b)=>a.localeCompare(b));
+        const merged = [...new Set([...presetModels, ...models])];
         state.availableModels = merged;
-        syncComposerModelSelect();
+        state.availableModelsProviderId = provider.id;
       } else {
-        // keep presets
-        if (!state.availableModels.length) state.availableModels = [...(provider.models || [])];
-        syncComposerModelSelect();
+        state.availableModels = [...presetModels];
+        state.availableModelsProviderId = provider.id;
       }
+      syncComposerModelSelect();
     } catch (e) {
       if (!silent) console.warn('Model refresh failed:', e);
-      if (!state.availableModels.length) state.availableModels = [...(provider.models || [])];
+      if (state.availableModelsProviderId !== provider.id || !state.availableModels.length) {
+        state.availableModels = [...presetModels];
+        state.availableModelsProviderId = provider.id;
+      }
       syncComposerModelSelect();
     }
   }
@@ -1476,6 +1539,7 @@
   function applySettingsToUI() {
     syncComposerModelSelect();
     updateWelcomeNote();
+    applyUiScale(state.settings.uiScale ?? 1);
   }
 
   async function loadModelsFromProvider({ silent = false, fallbackToPresets = false } = {}) {
@@ -1538,7 +1602,11 @@
       }
       syncModelSelectToInput();
       state.availableModels = merged;
-      syncComposerModelSelect();
+      state.availableModelsProviderId = providerId;
+      // also update in-chat picker if this provider is the active one
+      if ((state.settings.provider || detectProviderFromSettings(state.settings)) === providerId) {
+        syncComposerModelSelect();
+      }
       dom.modelHint.textContent = `Моделей в списке: ${merged.length} (загружено с API: ${models.length}).`;
       if (!silent) showToast(`Загружено моделей: ${models.length}`);
     } catch (err) {
@@ -1789,30 +1857,359 @@
     return msgs;
   }
 
+  function getActiveProjectPath() {
+    const p = getActiveProject();
+    const folder = p && typeof p.path === 'string' ? p.path.trim() : '';
+    return folder;
+  }
+
+  function canUseProjectTools() {
+    return state.mode === 'build' && !!getActiveProjectPath() && !!window.femboy?.fs;
+  }
+
+  function buildProjectTools() {
+    return [
+      {
+        type: 'function',
+        function: {
+          name: 'list_dir',
+          description: 'List files and folders inside the active project directory.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Relative path inside the project. Default "."' },
+              depth: { type: 'integer', description: 'Depth 1-4. Default 1.' }
+            }
+          }
+        }
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'read_file',
+          description: 'Read a UTF-8 text file from the active project directory.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Relative file path inside the project.' },
+              maxBytes: { type: 'integer', description: 'Max bytes to read. Default 200000.' }
+            },
+            required: ['path']
+          }
+        }
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'write_file',
+          description: 'Create or overwrite a UTF-8 text file in the active project directory.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Relative file path inside the project.' },
+              content: { type: 'string', description: 'Full file content to write.' }
+            },
+            required: ['path', 'content']
+          }
+        }
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'edit_file',
+          description: 'Replace text in an existing file in the active project directory.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Relative file path inside the project.' },
+              oldText: { type: 'string', description: 'Exact text to find.' },
+              newText: { type: 'string', description: 'Replacement text.' },
+              replaceAll: { type: 'boolean', description: 'Replace all occurrences. Default false.' }
+            },
+            required: ['path', 'oldText', 'newText']
+          }
+        }
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'search_in_files',
+          description: 'Search for a text query in project files.',
+          parameters: {
+            type: 'object',
+            properties: {
+              query: { type: 'string', description: 'Text to search for.' },
+              path: { type: 'string', description: 'Relative directory/file path to search in. Default "."' },
+              maxResults: { type: 'integer', description: 'Max results. Default 40.' }
+            },
+            required: ['query']
+          }
+        }
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'run_command',
+          description: 'Run a shell command in the active project directory. Use for builds, tests, git, etc.',
+          parameters: {
+            type: 'object',
+            properties: {
+              command: { type: 'string', description: 'Shell command to run.' },
+              cwd: { type: 'string', description: 'Relative working directory inside project. Default "."' },
+              timeoutMs: { type: 'integer', description: 'Timeout in ms. Default 30000.' }
+            },
+            required: ['command']
+          }
+        }
+      }
+    ];
+  }
+
+  async function executeProjectTool(name, args) {
+    const projectPath = getActiveProjectPath();
+    if (!projectPath) throw new Error('Папка проекта не выбрана.');
+    const a = args && typeof args === 'object' ? args : {};
+    switch (name) {
+      case 'list_dir':
+        return await window.femboy.fs.listDir({ projectPath, path: a.path || '.', depth: a.depth || 1 });
+      case 'read_file':
+        return await window.femboy.fs.readFile({ projectPath, path: a.path, maxBytes: a.maxBytes });
+      case 'write_file':
+        return await window.femboy.fs.writeFile({ projectPath, path: a.path, content: a.content ?? '' });
+      case 'edit_file':
+        return await window.femboy.fs.editFile({ projectPath, path: a.path, oldText: a.oldText ?? '', newText: a.newText ?? '', replaceAll: !!a.replaceAll });
+      case 'search_in_files':
+        return await window.femboy.fs.search({ projectPath, path: a.path || '.', query: a.query || '', maxResults: a.maxResults });
+      case 'run_command':
+        return await window.femboy.fs.runCommand({ projectPath, command: a.command || '', cwd: a.cwd || '.', timeoutMs: a.timeoutMs });
+      default:
+        throw new Error('Неизвестный инструмент: ' + name);
+    }
+  }
+
+  function toolStatusLabel(name, args) {
+    const a = args || {};
+    switch (name) {
+      case 'list_dir': return `Смотрю папку: ${a.path || '.'}`;
+      case 'read_file': return `Читаю файл: ${a.path || ''}`;
+      case 'write_file': return `Пишу файл: ${a.path || ''}`;
+      case 'edit_file': return `Редактирую файл: ${a.path || ''}`;
+      case 'search_in_files': return `Ищу в файлах: ${a.query || ''}`;
+      case 'run_command': return `Запускаю команду: ${String(a.command || '').slice(0, 80)}`;
+      default: return `Инструмент: ${name}`;
+    }
+  }
+
+  function buildToolSystemPrefix() {
+    const project = getActiveProject();
+    if (!project || !project.path) return '';
+    return `\n\n[Project context]\nActive project: ${project.name || 'Untitled'}\nProject folder: ${project.path}\nYou are in Build mode with file tools. Use tools to inspect/edit files in the project when needed. Prefer precise edits. After changes, briefly explain what you changed.`;
+  }
+
+  async function runAgentToolLoop({ chat, assistantMsg, payloadBase, onStatus }) {
+    const projectPath = getActiveProjectPath();
+    const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
+    const isAnthropic = provider.type === 'anthropic';
+
+    // Build initial messages (OpenAI-compatible format)
+    const baseMessages = buildMessagesForAPI(chat);
+
+    // Inject project tool context into system prompt (first system message)
+    const prefix = buildToolSystemPrefix();
+    if (prefix) {
+      if (baseMessages.length && baseMessages[0].role === 'system' && typeof baseMessages[0].content === 'string') {
+        baseMessages[0] = { ...baseMessages[0], content: baseMessages[0].content + prefix };
+      } else {
+        baseMessages.unshift({ role: 'system', content: prefix.trim() });
+      }
+    }
+
+    const tools = buildProjectTools();
+    let messages = baseMessages;
+    let finalText = '';
+    let totalToolCalls = 0;
+    const maxSteps = 8;
+
+    for (let step = 0; step < maxSteps; step++) {
+      if (state.abortRequested) throw new Error('aborted');
+
+      onStatus(step === 0 ? 'Думаю...' : 'Продолжаю...');
+
+      let response;
+      if (isAnthropic) {
+        // Minimal Anthropic tool loop support
+        const sys = messages.find(m => m.role === 'system')?.content || '';
+        const nonSystem = messages.filter(m => m.role !== 'system').map(m => {
+          if (m.role === 'tool') {
+            return { role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content || '') }] };
+          }
+          if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+            const blocks = [];
+            if (m.content) blocks.push({ type: 'text', text: String(m.content) });
+            for (const tc of m.tool_calls) {
+              blocks.push({ type: 'tool_use', id: tc.id, name: tc.function?.name, input: safeJsonParse(tc.function?.arguments) || {} });
+            }
+            return { role: 'assistant', content: blocks };
+          }
+          // user/assistant normal
+          if (Array.isArray(m.content)) {
+            // convert OpenAI image/text parts to Anthropic-ish where possible
+            return {
+              role: m.role,
+              content: m.content.map(p => {
+                if (p?.type === 'text') return { type: 'text', text: p.text || '' };
+                if (p?.type === 'image_url' && typeof p.image_url?.url === 'string') {
+                  const url = p.image_url.url;
+                  const mdata = url.match(/^data:(.*?);base64,(.*)$/);
+                  if (mdata) return { type: 'image', source: { type: 'base64', media_type: mdata[1] || 'image/png', data: mdata[2] } };
+                }
+                return { type: 'text', text: '[unsupported content]' };
+              })
+            };
+          }
+          return { role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') };
+        });
+
+        const anthTools = tools.map(t => ({
+          name: t.function.name,
+          description: t.function.description,
+          input_schema: t.function.parameters || { type: 'object', properties: {} }
+        }));
+
+        const body = {
+          model: payloadBase.body.model,
+          max_tokens: 4096,
+          system: sys,
+          messages: nonSystem,
+          tools: anthTools,
+          temperature: payloadBase.body.temperature
+        };
+        response = await window.femboy.chat.requestOnce({ ...payloadBase, body });
+        const data = response?.data || {};
+        const contentBlocks = Array.isArray(data.content) ? data.content : [];
+        const textParts = contentBlocks.filter(b => b && b.type === 'text').map(b => b.text || '').join('');
+        const toolUses = contentBlocks.filter(b => b && b.type === 'tool_use');
+        if (textParts) {
+          finalText = (finalText ? (finalText + '\n\n') : '') + textParts;
+          assistantMsg.content = finalText;
+          onStatus(toolUses.length ? 'Использую инструменты...' : 'Отвечаю...');
+          scheduleAssistantRender(assistantMsg);
+        }
+        if (!toolUses.length) {
+          return finalText || '(пустой ответ)';
+        }
+        // append assistant tool_use message
+        const assistantToolCalls = toolUses.map(tu => ({
+          id: tu.id,
+          type: 'function',
+          function: { name: tu.name, arguments: JSON.stringify(tu.input || {}) }
+        }));
+        messages = [...messages, { role: 'assistant', content: textParts || '', tool_calls: assistantToolCalls }];
+        // execute tools
+        for (const tu of toolUses) {
+          if (state.abortRequested) throw new Error('aborted');
+          totalToolCalls++;
+          const name = tu.name;
+          const args = tu.input || {};
+          onStatus(toolStatusLabel(name, args));
+          let result;
+          try {
+            result = await executeProjectTool(name, args);
+          } catch (e) {
+            result = { error: String(e?.message || e) };
+          }
+          messages.push({ role: 'tool', tool_call_id: tu.id, name, content: JSON.stringify(result) });
+        }
+        continue;
+      }
+
+      // OpenAI-compatible
+      const body = {
+        ...payloadBase.body,
+        messages,
+        tools,
+        tool_choice: 'auto',
+        stream: false
+      };
+      delete body.stream; // requestOnce sets stream false, but be explicit
+      response = await window.femboy.chat.requestOnce({ ...payloadBase, body });
+      const data = response?.data || {};
+      const choice = data?.choices?.[0] || {};
+      const msg = choice?.message || {};
+      const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      const text = typeof msg.content === 'string' ? msg.content : (Array.isArray(msg.content) ? msg.content.map(p => p?.text || '').join('') : '');
+
+      if (text) {
+        finalText = (finalText ? (finalText + '\n\n') : '') + text;
+        assistantMsg.content = finalText;
+        scheduleAssistantRender(assistantMsg);
+      }
+
+      if (!toolCalls.length) {
+        return finalText || '(пустой ответ)';
+      }
+
+      messages = [...messages, { role: 'assistant', content: text || '', tool_calls: toolCalls }];
+
+      for (const tc of toolCalls) {
+        if (state.abortRequested) throw new Error('aborted');
+        totalToolCalls++;
+        const name = tc?.function?.name || tc?.name || '';
+        const args = safeJsonParse(tc?.function?.arguments) || tc?.function?.arguments || {};
+        onStatus(toolStatusLabel(name, args));
+        let result;
+        try {
+          result = await executeProjectTool(name, args);
+        } catch (e) {
+          result = { error: String(e?.message || e) };
+        }
+        messages.push({
+          role: 'tool',
+          tool_call_id: tc.id || `tool_${Date.now()}_${Math.random().toString(16).slice(2)}`,
+          name,
+          content: JSON.stringify(result)
+        });
+      }
+
+      if (totalToolCalls > 30) {
+        return finalText || 'Сделано много действий с файлами. Остановился, чтобы не зациклиться.';
+      }
+    }
+
+    return finalText || 'Достигнут лимит шагов инструментов. Уточни задачу или попроси продолжить.';
+  }
+
+  function safeJsonParse(str) {
+    if (typeof str !== 'string') return null;
+    try { return JSON.parse(str); } catch { return null; }
+  }
+
+  let _assistantRenderTimer = null;
+  let _assistantRenderMsg = null;
+  function scheduleAssistantRender(msg) {
+    _assistantRenderMsg = msg;
+    if (_assistantRenderTimer) return;
+    _assistantRenderTimer = setTimeout(() => {
+      _assistantRenderTimer = null;
+      const m = _assistantRenderMsg;
+      _assistantRenderMsg = null;
+      if (!m) return;
+      const shouldStick = isNearBottom(dom.messages);
+      updateMessageElement(m.id, m.content, { pending: !!m.pending, error: !!m.error, reasoning: m.reasoning || '' });
+      if (shouldStick) scrollMessagesToBottom(false);
+    }, 60);
+  }
+
   async function sendCurrentMessage() {
     if (state.isGenerating) {
-      // Soft stop
+      // Soft stop: signal the active loop/stream to finish gracefully.
       state.abortRequested = true;
-      const chat = getActiveChat();
+      setStatus('Останавливаю...');
       const msg = state._streamingMsg;
-      if (chat && msg) {
-        msg.pending = false;
-        if (!msg.content) {
-          msg.content = '_Генерация остановлена._';
-        } else if (!msg.content.endsWith('_[Остановлено пользователем]_')) {
-          msg.content += '\n\n_[Остановлено пользователем]_';
-        }
-        chat.updatedAt = nowISO();
-        saveStore();
-        renderChatList();
-        renderActiveChat();
-        scrollMessagesToBottom(false);
+      if (msg && !msg.content) {
+        msg.pending = true;
       }
-      state.isGenerating = false;
-      state._streamingMsg = null;
-      state._streamingChat = null;
       syncGeneratingUI();
-      setStatus('Готово');
       return;
     }
 
@@ -1892,6 +2289,50 @@
         stream: true
       }
     };
+
+    if (canUseProjectTools()) {
+      try {
+        setStatus('Думаю...');
+        const resultText = await runAgentToolLoop({
+          chat,
+          assistantMsg,
+          payloadBase: payload,
+          onStatus: (t) => { if (!state.abortRequested) setStatus(t); }
+        });
+        assistantMsg.pending = false;
+        if (state.abortRequested) {
+          if (!assistantMsg.content) assistantMsg.content = resultText || '_Генерация остановлена._';
+          else assistantMsg.content += '\n\n_[Остановлено пользователем]_';
+        } else {
+          assistantMsg.content = resultText || assistantMsg.content || '_Пустой ответ от модели._';
+        }
+      } catch (err) {
+        assistantMsg.pending = false;
+        assistantMsg.error = true;
+        const msg = (err && err.message) ? err.message : String(err);
+        if (state.abortRequested || msg === 'aborted') {
+          assistantMsg.error = false;
+          if (!assistantMsg.content) assistantMsg.content = '_Генерация остановлена._';
+        } else {
+          assistantMsg.content = `**Ошибка**\n\n\`${msg}\`\n\nПроверь провайдера, ключ, модель и Base URL.`;
+          console.error('Agent loop failed:', err);
+        }
+      } finally {
+        const stick = isNearBottom(dom.messages, 160);
+        state.isGenerating = false;
+        state.abortRequested = false;
+        state.activeRequestId = null;
+        state._streamingMsg = null;
+        state._streamingChat = null;
+        syncGeneratingUI();
+        chat.updatedAt = nowISO();
+        saveStore();
+        renderChatList();
+        renderActiveChat();
+        if (stick) scrollMessagesToBottom(false);
+      }
+      return;
+    }
 
     let receivedAny = false;
     let renderPending = false;
@@ -2413,21 +2854,16 @@
   }
 
   // --------------------------------------------------
-  // CARET TRAIL (Kitty/Neovide-like, lightweight)
+  // CARET TRAIL (Kitty-style 4-vertex quad)
   // --------------------------------------------------
   function initCaretTrail() {
     const shell = document.getElementById('composerInputShell');
     const textarea = dom.promptInput;
     const canvas = document.getElementById('caretTrailCanvas');
-    const caret = document.getElementById('fakeCaret');
-    if (!shell || !textarea || !canvas || !caret) return;
-    // Keep native caret visible; use canvas only for trail effect.
-    caret.style.display = 'none';
+    if (!shell || !textarea || !canvas) return;
 
-    // Respect reduced-motion / low-power preference.
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       canvas.style.display = 'none';
-      caret.style.display = 'none';
       return;
     }
 
@@ -2443,20 +2879,22 @@
     mirror.style.wordWrap = 'break-word';
     mirror.style.overflowWrap = 'break-word';
     mirror.style.pointerEvents = 'none';
-    mirror.style.boxSizing = 'border-box';
     document.body.appendChild(mirror);
 
-    let target = { x: 0, y: 0, h: 22 };
-    let current = { x: 0, y: 0, h: 22 };
+    // 4 corners: 0=TL,1=TR,2=BR,3=BL
+    const target = [{x:0,y:0},{x:2,y:0},{x:2,y:18},{x:0,y:18}];
+    const corners = target.map(p => ({x:p.x,y:p.y}));
+    const taus = [0.12,0.12,0.12,0.12];
+
     let visible = false;
-    let typingUntil = 0;
     let rafId = null;
     let lastTs = 0;
     let scheduled = false;
     let mirrorDirty = true;
-    let lastLineHeight = 22;
-
-    const trail = []; // {x,y,tx,ty,h,th,age,life,width,alpha,bigJump}
+    let lastLineHeight = 20;
+    let lastMoveAt = 0;
+    let lastTargetKey = '';
+    let settled = true;
 
     function syncMirrorStyles() {
       const cs = getComputedStyle(textarea);
@@ -2468,11 +2906,11 @@
       ];
       for (const p of props) mirror.style[p] = cs[p];
       mirror.style.width = cs.width;
-      lastLineHeight = parseFloat(cs.lineHeight) || 22;
+      lastLineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.65 || 20;
       mirrorDirty = false;
     }
 
-    function measureCaret() {
+    function measureCaretRect() {
       if (mirrorDirty) syncMirrorStyles();
       const value = textarea.value || '';
       const pos = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : value.length;
@@ -2481,29 +2919,39 @@
 
       mirror.textContent = '';
       mirror.appendChild(document.createTextNode(before));
-      const caretMarker = document.createElement('span');
-      caretMarker.textContent = '\u200b';
-      mirror.appendChild(caretMarker);
+      const marker = document.createElement('span');
+      marker.textContent = '\u200b';
+      mirror.appendChild(marker);
       mirror.appendChild(document.createTextNode(after));
 
       const mirrorRect = mirror.getBoundingClientRect();
-      const markerRect = caretMarker.getBoundingClientRect();
+      const markerRect = marker.getBoundingClientRect();
       const taRect = textarea.getBoundingClientRect();
       const shellRect = shell.getBoundingClientRect();
 
       const x = (markerRect.left - mirrorRect.left) - textarea.scrollLeft + (taRect.left - shellRect.left);
       const y = (markerRect.top - mirrorRect.top) - textarea.scrollTop + (taRect.top - shellRect.top);
-      const maxX = shell.clientWidth - 4;
+      const h = Math.max(14, lastLineHeight);
+      const w = 2;
+      const maxX = shell.clientWidth - w - 1;
       const maxY = shell.clientHeight - 2;
       return {
         x: Math.max(0, Math.min(maxX, x)),
         y: Math.max(0, Math.min(maxY, y)),
-        h: lastLineHeight
+        w,
+        h
       };
     }
 
+    function setTargetRect(r) {
+      target[0].x = r.x;     target[0].y = r.y;
+      target[1].x = r.x + r.w; target[1].y = r.y;
+      target[2].x = r.x + r.w; target[2].y = r.y + r.h;
+      target[3].x = r.x;     target[3].y = r.y + r.h;
+    }
+
     function resizeCanvas() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5); // cap DPR for perf
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const w = Math.max(1, shell.clientWidth);
       const h = Math.max(1, shell.clientHeight);
       const nextW = Math.floor(w * dpr);
@@ -2525,91 +2973,93 @@
       }
     }
 
-    function updateTarget() {
+    function updateTargetFromCaret(forceSnap = false) {
       scheduled = false;
       if (!visible) return;
-      const m = measureCaret();
-      target = m;
-      typingUntil = performance.now() + 350;
-      shell.classList.add('typing');
+
+      const r = measureCaretRect();
+      const key = `${r.x.toFixed(2)}|${r.y.toFixed(2)}|${r.h.toFixed(2)}`;
+      if (key === lastTargetKey && !forceSnap) return;
+
+      const prev = target.map(p => ({x:p.x, y:p.y}));
+      setTargetRect(r);
+
+      const dx = r.x - prev[0].x;
+      const dy = r.y - prev[0].y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+
+      const now = performance.now();
+      const sinceLastMove = now - lastMoveAt;
+      lastMoveAt = now;
+      lastTargetKey = key;
+
+      // Thresholds (Kitty-like): show trail when cursor rested before move,
+      // or when it's a meaningful jump. Tiny moves are snapped.
+      const restedEnough = sinceLastMove >= 35;
+      const bigJump = dist >= 18;
+      const shouldTrail = !forceSnap && dist >= 2 && (restedEnough || bigJump);
+
+      if (!shouldTrail) {
+        // Snap corners (no visible smear) for tiny moves / first placement.
+        for (let i = 0; i < 4; i++) { corners[i].x = target[i].x; corners[i].y = target[i].y; }
+        settled = true;
+        draw();
+        return;
+      }
+
+      // Asymmetric decay: leading corners (closest to target) fast, trailing slow.
+      // Kitty-like defaults: min 0.08..0.12, max 0.28..0.4 depending on distance.
+      const jump = Math.min(1, dist / 180);
+      const tauMin = 0.06 + jump * 0.04;
+      const tauMax = 0.20 + jump * 0.22;
+
+      // Distance of each corner from its target.
+      const dists = corners.map((c, i) => Math.hypot(target[i].x - c.x, target[i].y - c.y));
+      let dMin = Infinity, dMax = -Infinity;
+      for (const d of dists) { if (d < dMin) dMin = d; if (d > dMax) dMax = d; }
+      const span = Math.max(0.0001, dMax - dMin);
+      for (let i = 0; i < 4; i++) {
+        const t = (dists[i] - dMin) / span; // 0 = leading, 1 = trailing
+        // Optional directional bias: corners behind movement direction lag more.
+        const vx = (corners[i].x - target[i].x);
+        const vy = (corners[i].y - target[i].y);
+        const behind = (vx * (-dx) + vy * (-dy));
+        const dirBias = (dist > 0.001) ? Math.max(-1, Math.min(1, behind / (dist * 40))) : 0;
+        const tt = Math.max(0, Math.min(1, t * 0.75 + (dirBias * 0.5 + 0.5) * 0.25));
+        taus[i] = tauMin + (tauMax - tauMin) * tt;
+      }
+
+      settled = false;
       ensureRunning();
     }
 
-    function schedule() {
+    function schedule(forceSnap = false) {
       if (!visible || scheduled) return;
       scheduled = true;
-      requestAnimationFrame(updateTarget);
-    }
-
-    function emitTrail(from, to) {
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const dist = Math.sqrt(dx*dx + dy*dy);
-      if (dist < 0.8) return;
-
-      const bigJump = dist > 60;
-      const veryBig = dist > 180;
-      trail.push({
-        x: from.x, y: from.y, h: from.h,
-        tx: to.x, ty: to.y, th: to.h,
-        age: 0,
-        life: bigJump ? (veryBig ? 0.34 : 0.26) : 0.16,
-        width: bigJump ? (veryBig ? 7 : 5) : 3,
-        alpha: bigJump ? (veryBig ? 0.40 : 0.30) : 0.14,
-        bigJump
-      });
-      if (trail.length > 12) trail.splice(0, trail.length - 12);
+      requestAnimationFrame(() => updateTargetFromCaret(forceSnap));
     }
 
     function draw() {
       const w = shell.clientWidth;
       const h = shell.clientHeight;
       ctx.clearRect(0, 0, w, h);
-      if (trail.length === 0) return;
 
-      const core = 'rgba(255,255,255,';
+      // Do not draw when settled (no trail) to save GPU.
+      if (settled) return;
 
-      for (const seg of trail) {
-        const t = seg.age / seg.life;
-        const inv = 1 - t;
-        if (inv <= 0) continue;
-        const ease = 1 - Math.pow(1 - t, 2);
-        const alpha = seg.alpha * inv;
-
-        const headX = seg.x + (seg.tx - seg.x) * Math.min(1, ease * 1.1);
-        const headY = seg.y + (seg.ty - seg.y) * Math.min(1, ease * 1.1);
-        const tailX = seg.x + (seg.tx - seg.x) * Math.max(0, ease - 0.18);
-        const tailY = seg.y + (seg.ty - seg.y) * Math.max(0, ease - 0.18);
-        const headH = seg.h + (seg.th - seg.h) * Math.min(1, ease * 1.1);
-        const tailH = seg.h + (seg.th - seg.h) * Math.max(0, ease - 0.18);
-
-        const dx = headX - tailX;
-        const dy = headY - tailY;
-        const len = Math.sqrt(dx*dx + dy*dy);
-        if (len < 0.4) continue;
-
-        const cx = (tailX + headX) / 2 + (dy * 0.03);
-        const cy = (tailY + headY) / 2 - (dx * 0.015) + ((tailH + headH) / 4);
-
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = core + (alpha * 0.9) + ')';
-        ctx.lineWidth = Math.max(1.5, seg.width * inv);
-        ctx.beginPath();
-        ctx.moveTo(tailX + 1, tailY + tailH / 2);
-        ctx.quadraticCurveTo(cx, cy, headX + 1, headY + headH / 2);
-        ctx.stroke();
-
-        if (seg.bigJump && t < 0.6) {
-          const ha = alpha * (0.7 - t);
-          ctx.fillStyle = core + ha + ')';
-          ctx.beginPath();
-          ctx.ellipse(headX + 1, headY + headH / 2, Math.max(1.5, 3 * inv), Math.max(1.5, headH * 0.26), 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
+      // Draw deformed quad (4-corner mesh) — Kitty/Neovide style trail.
+      // Leading corners reach target fast, trailing corners lag, so the quad
+      // stretches into a comet and then collapses.
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      ctx.lineTo(corners[1].x, corners[1].y);
+      ctx.lineTo(corners[2].x, corners[2].y);
+      ctx.lineTo(corners[3].x, corners[3].y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fill();
+      ctx.restore();
     }
 
     function tick(ts) {
@@ -2617,61 +3067,38 @@
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
 
-      let needsMore = false;
-
-      if (visible) {
-        const dx = target.x - current.x;
-        const dy = target.y - current.y;
+      let maxDist = 0;
+      for (let i = 0; i < 4; i++) {
+        const c = corners[i];
+        const t = target[i];
+        const dx = t.x - c.x;
+        const dy = t.y - c.y;
         const dist = Math.sqrt(dx*dx + dy*dy);
-        const prev = { ...current };
-
-        if (dist > 0.35) {
-          const speed = dist > 120 ? 18 : dist > 40 ? 14 : 11;
-          const factor = 1 - Math.exp(-speed * dt);
-          current.x += dx * factor;
-          current.y += dy * factor;
-          current.h += (target.h - current.h) * (1 - Math.exp(-14 * dt));
-          emitTrail(prev, current);
-          needsMore = true;
-        } else if (dist !== 0) {
-          current.x = target.x;
-          current.y = target.y;
-          current.h = target.h;
-        }
-
-        caret.style.left = current.x + 'px';
-        caret.style.top = current.y + 'px';
-        caret.style.height = Math.max(14, current.h) + 'px';
-        const outOfView = current.y < -4 || current.y > shell.clientHeight - 4;
-        caret.style.opacity = outOfView ? '0' : (shell.classList.contains('typing') ? '1' : '');
-
-        const stretch = Math.min(10, dist * 0.08);
-        caret.style.width = (stretch > 0.5 ? (2 + stretch * 0.4).toFixed(2) : '2') + 'px';
-
-        if (performance.now() > typingUntil) {
-          shell.classList.remove('typing');
+        if (dist > maxDist) maxDist = dist;
+        if (dist > 0.15) {
+          const k = 1 - Math.exp(-dt / Math.max(0.016, taus[i]));
+          c.x += dx * k;
+          c.y += dy * k;
         } else {
-          needsMore = true;
+          c.x = t.x;
+          c.y = t.y;
         }
       }
 
-      for (let i = trail.length - 1; i >= 0; i--) {
-        trail[i].age += dt;
-        if (trail[i].age >= trail[i].life) trail.splice(i, 1);
-      }
-      if (trail.length > 0) needsMore = true;
-
+      // Keep target caret crisp while animating trail.
       draw();
 
-      if (needsMore) {
+      if (maxDist > 0.2) {
         rafId = requestAnimationFrame(tick);
       } else {
+        // Snap to exact target and stop.
+        for (let i = 0; i < 4; i++) { corners[i].x = target[i].x; corners[i].y = target[i].y; }
+        settled = true;
+        draw(); // will clear trail and draw nothing (native caret is visible anyway)
+        // Actually draw target once? Native caret is visible, so we can clear.
+        ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
         rafId = null;
         lastTs = 0;
-        // keep canvas clean when idle
-        if (!visible) {
-          ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
-        }
       }
     }
 
@@ -2680,45 +3107,52 @@
       shell.classList.add('focused');
       resizeCanvas();
       syncMirrorStyles();
-      updateTarget();
-      current = { ...target };
-      caret.style.opacity = '1';
-      ensureRunning();
+      // Snap to current caret without trail.
+      updateTargetFromCaret(true);
+      for (let i = 0; i < 4; i++) { corners[i].x = target[i].x; corners[i].y = target[i].y; }
+      settled = true;
+      ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
     }
 
     function hide() {
       visible = false;
       scheduled = false;
-      shell.classList.remove('focused', 'typing');
-      caret.style.opacity = '0';
-      trail.length = 0;
+      shell.classList.remove('focused');
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; lastTs = 0; }
+      settled = true;
       ctx.clearRect(0, 0, shell.clientWidth, shell.clientHeight);
     }
 
     textarea.addEventListener('focus', show);
     textarea.addEventListener('blur', hide);
-    textarea.addEventListener('input', schedule);
-    textarea.addEventListener('click', schedule);
-    textarea.addEventListener('scroll', schedule, { passive: true });
-    document.addEventListener('selectionchange', () => {
-      if (document.activeElement === textarea) schedule();
+    textarea.addEventListener('input', () => schedule(false));
+    textarea.addEventListener('click', () => schedule(false));
+    textarea.addEventListener('keyup', (e) => {
+      // arrow keys / home/end / pgup/down move caret without input
+      const keys = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'];
+      if (keys.includes(e.key)) schedule(false);
     });
-    window.addEventListener('resize', () => { mirrorDirty = true; resizeCanvas(); if (visible) schedule(); }, { passive: true });
+    textarea.addEventListener('scroll', () => schedule(false), { passive: true });
+    document.addEventListener('selectionchange', () => {
+      if (document.activeElement === textarea) schedule(false);
+    });
+    window.addEventListener('resize', () => { mirrorDirty = true; resizeCanvas(); if (visible) schedule(true); }, { passive: true });
 
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => {
         mirrorDirty = true;
         resizeCanvas();
-        if (visible) schedule();
+        if (visible) schedule(true);
       });
       ro.observe(textarea);
       ro.observe(shell);
     }
 
     resizeCanvas();
-    current = { ...target };
     shell.classList.add('caret-ready');
+
+    // If already focused
+    if (document.activeElement === textarea) show();
 
     window.__femboyCaretTrail = { stop() { hide(); } };
   }
@@ -2885,6 +3319,10 @@
     dom.btnMaximize.addEventListener('click', () => window.femboy?.window?.maximize());
     dom.btnClose.addEventListener('click', () => window.femboy?.window?.close());
 
+    // Updates
+    if (dom.btnUpdateLater) dom.btnUpdateLater.addEventListener('click', hideUpdateBanner);
+    if (dom.btnUpdateInstall) dom.btnUpdateInstall.addEventListener('click', installUpdate);
+
     // Double-click titlebar to maximize/restore
     const titlebarDrag = document.querySelector('.titlebar-drag');
     if (titlebarDrag) {
@@ -2950,6 +3388,12 @@
 
     // Temp slider
     dom.settingTemp.addEventListener('input', syncTempLabel);
+    if (dom.settingUiScale) {
+      dom.settingUiScale.addEventListener('input', () => {
+        syncUiScaleLabel();
+        applyUiScale(dom.settingUiScale.value);
+      });
+    }
 
     // Provider select
     dom.settingProvider.addEventListener('change', () => {
@@ -3018,17 +3462,20 @@
 
     // Composer
     dom.btnSend.addEventListener('click', sendCurrentMessage);
-    if (dom.composerModelSelect) {
-      dom.composerModelSelect.addEventListener('change', () => {
-        const v = dom.composerModelSelect.value;
-        if (v) {
-          setModelFromComposer(v);
-        } else {
-          // restore current
-          syncComposerModelSelect();
-        }
+    if (dom.btnComposerModel) {
+      dom.btnComposerModel.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleComposerModelMenu();
       });
     }
+    document.addEventListener('click', (e) => {
+      const menu = dom.composerModelMenu;
+      const btn = dom.btnComposerModel;
+      if (!menu || menu.classList.contains('hidden')) return;
+      if (menu.contains(e.target) || (btn && btn.contains(e.target))) return;
+      closeComposerModelMenu();
+    });
     if (dom.btnAttach && dom.fileInput) {
       dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
       dom.fileInput.addEventListener('change', onFilesSelected);
@@ -3086,6 +3533,73 @@
   }
 
   let _didInit = false;
+  let _updateInfo = null;
+
+  function showUpdateBanner(info) {
+    _updateInfo = info;
+    if (!dom.updateBanner || !dom.updateBannerText) return;
+    const v = info?.latestVersion ? `v${info.latestVersion}` : 'новая версия';
+    const cur = info?.currentVersion ? ` (сейчас v${info.currentVersion})` : '';
+    dom.updateBannerText.textContent = `Доступно обновление ${v}${cur}.`;
+    dom.updateBanner.classList.remove('hidden');
+  }
+
+  function hideUpdateBanner() {
+    dom.updateBanner?.classList.add('hidden');
+  }
+
+  async function checkForUpdatesOnLaunch() {
+    try {
+      if (!window.femboy?.updates?.check) return;
+      const info = await window.femboy.updates.check();
+      if (info && info.ok && info.updateAvailable) {
+        showUpdateBanner(info);
+      }
+    } catch (e) {
+      // silent
+      console.warn('Update check failed:', e);
+    }
+  }
+
+  async function installUpdate() {
+    if (!window.femboy?.updates?.install) {
+      showToast('Обновление доступно только в приложении');
+      return;
+    }
+    if (dom.btnUpdateInstall) {
+      dom.btnUpdateInstall.disabled = true;
+      dom.btnUpdateInstall.textContent = 'Скачиваю...';
+    }
+    if (dom.btnUpdateLater) dom.btnUpdateLater.disabled = true;
+    if (dom.updateBannerText) dom.updateBannerText.textContent = 'Скачиваю обновление...';
+
+    let unsub = null;
+    try {
+      if (window.femboy.updates.onProgress) {
+        unsub = window.femboy.updates.onProgress((p) => {
+          if (!dom.updateBannerText) return;
+          const pct = typeof p?.percent === 'number' ? ` (${p.percent}%)` : '';
+          dom.updateBannerText.textContent = `Скачиваю обновление...${pct}`;
+        });
+      }
+      const res = await window.femboy.updates.install();
+      if (!res || !res.ok) {
+        throw new Error(res?.error || 'Не удалось установить обновление');
+      }
+      if (dom.updateBannerText) dom.updateBannerText.textContent = 'Обновление скачано. Приложение перезапустится...';
+    } catch (e) {
+      console.error('Update install failed:', e);
+      if (dom.updateBannerText) dom.updateBannerText.textContent = `Ошибка обновления: ${String(e?.message || e)}`;
+      if (dom.btnUpdateInstall) {
+        dom.btnUpdateInstall.disabled = false;
+        dom.btnUpdateInstall.textContent = 'Обновить';
+      }
+      if (dom.btnUpdateLater) dom.btnUpdateLater.disabled = false;
+    } finally {
+      if (typeof unsub === 'function') unsub();
+    }
+  }
+
   async function init() {
     if (_didInit) return;
     _didInit = true;
@@ -3133,8 +3647,11 @@
       dom.promptInput.focus();
     }, 300);
 
+    // Update check (non-blocking)
+    checkForUpdatesOnLaunch();
+
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.3 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.4 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   if (document.readyState === 'loading') {

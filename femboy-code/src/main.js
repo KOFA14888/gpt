@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const http = require('http');
+const { exec } = require('child_process');
 
 nativeTheme.themeSource = 'dark';
 
@@ -531,4 +532,467 @@ function requestChatCompletion(event, payload) {
 
 ipcMain.handle('chat:request', async (event, payload) => {
   return await requestChatCompletion(event, payload);
+});
+
+function requestChatCompletionOnce(payload = {}) {
+  return new Promise((resolve, reject) => {
+    try {
+      const provider = payload?.provider || 'openai-compatible';
+      const baseUrl = String(payload?.baseUrl || '').trim().replace(/\/+$/, '');
+      const apiKey = String(payload?.apiKey || '').trim();
+      const body = payload?.body && typeof payload.body === 'object' ? { ...payload.body } : {};
+
+      if (!baseUrl) { reject(new Error('Base URL is empty.')); return; }
+      if (provider !== 'ollama' && !apiKey && !baseUrl.includes('localhost')) {
+        // allow local endpoints without key
+      }
+
+      let urlStr;
+      let headers = { 'Content-Type': 'application/json' };
+
+      if (provider === 'anthropic') {
+        urlStr = baseUrl.endsWith('/v1') ? `${baseUrl}/messages` : `${baseUrl}/v1/messages`;
+        headers['x-api-key'] = apiKey;
+        headers['anthropic-version'] = '2023-06-01';
+      } else {
+        urlStr = baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
+        if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      }
+
+      const parsedUrl = new URL(urlStr);
+      const isHttps = parsedUrl.protocol === 'https:';
+      const lib = isHttps ? https : http;
+
+      body.stream = false;
+      const bodyStr = JSON.stringify(body);
+
+      const options = {
+        method: 'POST',
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port || (isHttps ? 443 : 80),
+        path: parsedUrl.pathname + (parsedUrl.search || ''),
+        headers: {
+          ...headers,
+          'Content-Length': Buffer.byteLength(bodyStr)
+        }
+      };
+
+      const req = lib.request(options, (res) => {
+        const status = res.statusCode || 0;
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { raw += chunk; if (raw.length > 2_000_000) raw = raw.slice(0, 2_000_000); });
+        res.on('end', () => {
+          let parsed = null;
+          try { parsed = JSON.parse(raw); } catch {}
+          if (status >= 400) {
+            const msg = parsed?.error?.message || parsed?.message || raw.slice(0, 500) || `HTTP ${status}`;
+            reject(new Error(`API error (${status}): ${msg}`));
+            return;
+          }
+          resolve({ ok: true, status, data: parsed, raw });
+        });
+      });
+      req.on('error', reject);
+      req.write(bodyStr);
+      req.end();
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+ipcMain.handle('chat:requestOnce', async (_e, payload) => {
+  return await requestChatCompletionOnce(payload);
+});
+
+// --------------------------------------------------
+// Auto-updates (GitHub releases)
+// --------------------------------------------------
+const APP_REPO_OWNER = 'KOFA14888';
+const APP_REPO_NAME = 'gpt';
+
+function getAppVersion() {
+  try { return app.getVersion(); } catch { return '0.0.0'; }
+}
+
+function parseSemver(v) {
+  const m = String(v || '').trim().replace(/^v/, '').match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return { major: +m[1], minor: +m[2], patch: +m[3] };
+}
+
+function compareSemver(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  return pa.patch - pb.patch;
+}
+
+function httpsGetJson(urlStr, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) { reject(new Error('Too many redirects')); return; }
+    const u = new URL(urlStr);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      method: 'GET',
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + (u.search || ''),
+      headers: {
+        'User-Agent': 'FemboyCode-Updater',
+        'Accept': 'application/vnd.github+json'
+      }
+    }, (res) => {
+      const status = res.statusCode || 0;
+      if ([301,302,303,307,308].includes(status) && res.headers.location) {
+        res.resume();
+        const next = new URL(res.headers.location, u).toString();
+        resolve(httpsGetJson(next, redirects + 1));
+        return;
+      }
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { raw += c; if (raw.length > 2_000_000) raw = raw.slice(0, 2_000_000); });
+      res.on('end', () => {
+        if (status >= 400) { reject(new Error(`HTTP ${status}: ${raw.slice(0,200)}`)); return; }
+        try { resolve(JSON.parse(raw)); } catch (e) { reject(new Error('Bad JSON from GitHub')); }
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function downloadFile(urlStr, destPath, onProgress, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) { reject(new Error('Too many redirects')); return; }
+    const u = new URL(urlStr);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      method: 'GET',
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + (u.search || ''),
+      headers: { 'User-Agent': 'FemboyCode-Updater', 'Accept': 'application/octet-stream' }
+    }, (res) => {
+      const status = res.statusCode || 0;
+      if ([301,302,303,307,308].includes(status) && res.headers.location) {
+        res.resume();
+        const next = new URL(res.headers.location, u).toString();
+        resolve(downloadFile(next, destPath, onProgress, redirects + 1));
+        return;
+      }
+      if (status >= 400) {
+        res.resume();
+        reject(new Error(`Download failed: HTTP ${status}`));
+        return;
+      }
+      const total = Number(res.headers['content-length'] || 0) || 0;
+      let got = 0;
+      const tmp = destPath + '.part';
+      const out = fs.createWriteStream(tmp);
+      res.on('data', (chunk) => {
+        got += chunk.length;
+        if (onProgress) onProgress({ got, total });
+      });
+      res.pipe(out);
+      out.on('finish', () => {
+        out.close(() => {
+          try {
+            fs.renameSync(tmp, destPath);
+            resolve({ path: destPath, bytes: got });
+          } catch (e) {
+            reject(e);
+          }
+        });
+      });
+      out.on('error', (e) => {
+        try { fs.unlinkSync(tmp); } catch {}
+        reject(e);
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function checkForUpdates() {
+  const currentVersion = getAppVersion();
+  const apiUrl = `https://api.github.com/repos/${APP_REPO_OWNER}/${APP_REPO_NAME}/releases/latest`;
+  const release = await httpsGetJson(apiUrl);
+  const tag = String(release?.tag_name || '');
+  // tag like femboy-code-v1.3.3
+  const match = tag.match(/v?(\d+\.\d+\.\d+)/);
+  const latestVersion = match ? match[1] : '';
+  if (!latestVersion) {
+    return { ok: true, updateAvailable: false, currentVersion, latestVersion: null, reason: 'no-version-in-tag' };
+  }
+  const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+  const assets = Array.isArray(release?.assets) ? release.assets : [];
+  const portable = assets.find(a => /Portable.*\.exe$/i.test(String(a?.name || '')));
+  const setup = assets.find(a => /Setup.*\.exe$/i.test(String(a?.name || '')));
+  return {
+    ok: true,
+    updateAvailable,
+    currentVersion,
+    latestVersion,
+    tag,
+    name: release?.name || tag,
+    url: release?.html_url || null,
+    publishedAt: release?.published_at || null,
+    portableAsset: portable ? { name: portable.name, url: portable.browser_download_url, size: portable.size } : null,
+    setupAsset: setup ? { name: setup.name, url: setup.browser_download_url, size: setup.size } : null,
+    isPortable: !!process.env.PORTABLE_EXECUTABLE_FILE
+  };
+}
+
+ipcMain.handle('updates:check', async () => {
+  try {
+    return await checkForUpdates();
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e), currentVersion: getAppVersion() };
+  }
+});
+
+ipcMain.handle('updates:install', async (event, payload = {}) => {
+  try {
+    const info = await checkForUpdates();
+    if (!info.updateAvailable) return { ok: false, error: 'Обновлений нет.' };
+
+    const isPortable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+    const asset = isPortable ? (info.portableAsset || info.setupAsset) : (info.setupAsset || info.portableAsset);
+    if (!asset || !asset.url) return { ok: false, error: 'Не найден файл обновления в релизе.' };
+
+    const tempDir = path.join(app.getPath('temp'), 'femboy-code-update');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const dest = path.join(tempDir, asset.name);
+
+    await downloadFile(asset.url, dest, (p) => {
+      try {
+        const percent = p.total ? Math.round((p.got / p.total) * 100) : null;
+        event.sender.send('updates:progress', { got: p.got, total: p.total, percent });
+      } catch {}
+    });
+
+    if (isPortable && process.env.PORTABLE_EXECUTABLE_FILE) {
+      const currentExe = process.env.PORTABLE_EXECUTABLE_FILE;
+      const helperBat = path.join(tempDir, 'apply-update.cmd');
+      const script = [
+        '@echo off',
+        'setlocal enableextensions',
+        'echo Updating Femboy Code...',
+        'ping 127.0.0.1 -n 3 > nul',
+        ':waitloop',
+        'tasklist /FI "PID eq ' + process.pid + '" | find "' + process.pid + '" > nul',
+        'if not errorlevel 1 (',
+        '  ping 127.0.0.1 -n 2 > nul',
+        '  goto waitloop',
+        ')',
+        'copy /Y "' + dest.replace(/"/g, '') + '" "' + currentExe.replace(/"/g, '') + '" > nul',
+        'start "" "' + currentExe.replace(/"/g, '') + '"',
+        'del "%~f0"',
+        ''
+      ].join('\r\n');
+      fs.writeFileSync(helperBat, script, 'utf-8');
+
+      const child = require('child_process').spawn('cmd.exe', ['/c', helperBat], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      child.unref();
+
+      setTimeout(() => { app.quit(); }, 400);
+      return { ok: true, mode: 'portable', downloaded: dest };
+    }
+
+    // Non-portable (installer): just run installer
+    const child = require('child_process').spawn(dest, [], { detached: true, stdio: 'ignore' });
+    child.unref();
+    setTimeout(() => { app.quit(); }, 400);
+    return { ok: true, mode: 'installer', downloaded: dest };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+});
+
+// --------------------------------------------------
+// Project file tools (scoped to project root)
+// --------------------------------------------------
+function assertProjectRoot(projectPath) {
+  const root = typeof projectPath === 'string' ? projectPath.trim() : '';
+  if (!root) throw new Error('Папка проекта не выбрана.');
+  const resolved = path.resolve(root);
+  if (!fs.existsSync(resolved)) throw new Error('Папка проекта не найдена: ' + resolved);
+  const stat = fs.statSync(resolved);
+  if (!stat.isDirectory()) throw new Error('Путь проекта не является папкой: ' + resolved);
+  return resolved;
+}
+
+function resolveInsideProject(projectPath, targetPath) {
+  const root = assertProjectRoot(projectPath);
+  const raw = typeof targetPath === 'string' && targetPath.trim() ? targetPath.trim() : '.';
+  const resolved = path.resolve(root, raw);
+  const rel = path.relative(root, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('Доступ запрещён: путь вне папки проекта.');
+  }
+  return { root, resolved, rel: rel || '.' };
+}
+
+function listDirEntries(dirPath, { depth = 1, limit = 200 } = {}) {
+  const results = [];
+  const walk = (current, currentDepth) => {
+    if (results.length >= limit) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch (e) {
+      return;
+    }
+    entries.sort((a,b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const ent of entries) {
+      if (results.length >= limit) break;
+      if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === '.DS_Store') continue;
+      const full = path.join(current, ent.name);
+      const isDir = ent.isDirectory();
+      results.push({ name: ent.name, path: full, isDir });
+      if (isDir && currentDepth < depth) walk(full, currentDepth + 1);
+    }
+  };
+  walk(dirPath, 1);
+  return results;
+}
+
+ipcMain.handle('fs:listDir', async (_e, payload = {}) => {
+  const { root, resolved, rel } = resolveInsideProject(payload.projectPath, payload.path || '.');
+  if (!fs.existsSync(resolved)) throw new Error('Путь не найден: ' + rel);
+  const stat = fs.statSync(resolved);
+  if (!stat.isDirectory()) throw new Error('Это не папка: ' + rel);
+  const entries = listDirEntries(resolved, { depth: Math.max(1, Math.min(4, Number(payload.depth) || 1)), limit: 300 })
+    .map(e => ({
+      name: e.name,
+      isDir: e.isDir,
+      path: path.relative(root, e.path).replace(/\\/g, '/')
+    }));
+  return { root, path: rel.replace(/\\/g, '/'), entries };
+});
+
+ipcMain.handle('fs:readFile', async (_e, payload = {}) => {
+  const { root, resolved, rel } = resolveInsideProject(payload.projectPath, payload.path);
+  if (!fs.existsSync(resolved)) throw new Error('Файл не найден: ' + rel);
+  const stat = fs.statSync(resolved);
+  if (stat.isDirectory()) throw new Error('Это папка, а не файл: ' + rel);
+  const maxBytes = Math.max(1024, Math.min(1024 * 1024, Number(payload.maxBytes) || 200 * 1024));
+  const buf = fs.readFileSync(resolved);
+  const sliced = buf.length > maxBytes ? buf.subarray(0, maxBytes) : buf;
+  const content = sliced.toString('utf-8');
+  return {
+    root,
+    path: rel.replace(/\\/g, '/'),
+    size: stat.size,
+    truncated: buf.length > maxBytes,
+    content
+  };
+});
+
+ipcMain.handle('fs:writeFile', async (_e, payload = {}) => {
+  const { root, resolved, rel } = resolveInsideProject(payload.projectPath, payload.path);
+  const content = typeof payload.content === 'string' ? payload.content : String(payload.content ?? '');
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  fs.writeFileSync(resolved, content, 'utf-8');
+  return { root, path: rel.replace(/\\/g, '/'), bytes: Buffer.byteLength(content, 'utf-8') };
+});
+
+ipcMain.handle('fs:editFile', async (_e, payload = {}) => {
+  const { root, resolved, rel } = resolveInsideProject(payload.projectPath, payload.path);
+  if (!fs.existsSync(resolved)) throw new Error('Файл не найден: ' + rel);
+  const oldText = String(payload.oldText ?? '');
+  const newText = String(payload.newText ?? '');
+  if (!oldText) throw new Error('oldText пустой.');
+  const content = fs.readFileSync(resolved, 'utf-8');
+  const count = content.split(oldText).length - 1;
+  if (count === 0) throw new Error('Не найден фрагмент для замены в ' + rel);
+  if (count > 1 && !payload.replaceAll) throw new Error(`Фрагмент встречается ${count} раз. Уточни oldText или используй replaceAll.`);
+  const next = payload.replaceAll ? content.split(oldText).join(newText) : content.replace(oldText, newText);
+  fs.writeFileSync(resolved, next, 'utf-8');
+  return { root, path: rel.replace(/\\/g, '/'), replacements: payload.replaceAll ? count : 1 };
+});
+
+ipcMain.handle('fs:search', async (_e, payload = {}) => {
+  const { root, resolved, rel } = resolveInsideProject(payload.projectPath, payload.path || '.');
+  const query = String(payload.query || '').trim();
+  if (!query) throw new Error('Пустой запрос поиска.');
+  const maxResults = Math.max(1, Math.min(100, Number(payload.maxResults) || 40));
+  const results = [];
+  const walk = (dir) => {
+    if (results.length >= maxResults) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      if (results.length >= maxResults) break;
+      if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === 'dist' || ent.name === 'build') continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) { walk(full); continue; }
+      if (!ent.isFile()) continue;
+      let stat;
+      try { stat = fs.statSync(full); } catch { continue; }
+      if (stat.size > 512 * 1024) continue;
+      let text;
+      try { text = fs.readFileSync(full, 'utf-8'); } catch { continue; }
+      const idx = text.toLowerCase().indexOf(query.toLowerCase());
+      if (idx === -1) continue;
+      const start = Math.max(0, idx - 60);
+      const end = Math.min(text.length, idx + query.length + 80);
+      results.push({
+        path: path.relative(root, full).replace(/\\/g, '/'),
+        snippet: text.slice(start, end).replace(/\s+/g, ' ').trim()
+      });
+    }
+  };
+  walk(resolved);
+  return { root, query, results };
+});
+
+ipcMain.handle('fs:runCommand', async (_e, payload = {}) => {
+  const root = assertProjectRoot(payload.projectPath);
+  const command = String(payload.command || '').trim();
+  if (!command) throw new Error('Команда пустая.');
+  const cwdRel = typeof payload.cwd === 'string' && payload.cwd.trim() ? payload.cwd.trim() : '.';
+  const { resolved: cwd } = resolveInsideProject(root, cwdRel);
+  const timeout = Math.max(1000, Math.min(120000, Number(payload.timeoutMs) || 30000));
+  const maxOutput = 200 * 1024;
+
+  return await new Promise((resolve) => {
+    const child = exec(command, {
+      cwd,
+      timeout,
+      windowsHide: true,
+      maxBuffer: maxOutput * 2,
+      env: { ...process.env }
+    }, (error, stdout, stderr) => {
+      const out = String(stdout || '');
+      const err = String(stderr || '');
+      const trim = (t) => t.length > maxOutput ? t.slice(0, maxOutput) + '\n...[truncated]' : t;
+      resolve({
+        root,
+        cwd: path.relative(root, cwd).replace(/\\/g, '/') || '.',
+        ok: !error,
+        exitCode: error && typeof error.code === 'number' ? error.code : (error ? 1 : 0),
+        stdout: trim(out),
+        stderr: trim(err),
+        error: error ? String(error.message || error) : null
+      });
+    });
+    // safety: ensure we resolve
+    child.on('error', (e) => {
+      // handled by callback in most cases
+    });
+  });
 });

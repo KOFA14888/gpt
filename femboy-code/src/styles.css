@@ -947,46 +947,80 @@ img, svg { display: block; }
 
 .composer-model-wrap {
   position: relative;
-  min-width: 160px;
+  min-width: 140px;
   max-width: min(340px, 42vw);
-  flex: 0 1 320px;
+  flex: 0 1 300px;
 }
-.composer-model-select {
-  appearance: none;
-  -webkit-appearance: none;
+.composer-model-btn {
   width: 100%;
-  height: 36px;
-  padding: 0 34px 0 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255,255,255,0.12);
-  background: #191919;
-  color: #ececec;
+  height: 34px;
+  padding: 0 10px 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(255,255,255,0.04);
+  color: #f0f0f0;
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
   outline: none;
-  transition: border-color 150ms ease, background 150ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: all 140ms ease;
 }
-.composer-model-select:hover {
-  border-color: rgba(255,255,255,0.24);
-  background: #1d1d1d;
+.composer-model-btn:hover {
+  border-color: rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.07);
 }
-.composer-model-select:focus {
-  border-color: rgba(255,255,255,0.34);
+.composer-model-btn:focus-visible {
+  border-color: rgba(255,255,255,0.3);
+  box-shadow: 0 0 0 3px rgba(255,255,255,0.05);
 }
-.composer-model-select option {
-  background: #141414;
-  color: #f0f0f0;
+.composer-model-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
-.composer-model-caret {
+.composer-model-menu {
   position: absolute;
-  right: 11px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #bdbdbd;
-  pointer-events: none;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(420px, 72vw);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(18,18,18,0.98);
+  box-shadow: 0 14px 40px rgba(0,0,0,0.45);
+  z-index: 40;
 }
+.composer-model-menu.hidden { display: none; }
+.composer-model-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #e8e8e8;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-model-item:hover { background: rgba(255,255,255,0.07); }
+.composer-model-item.active { background: rgba(255,255,255,0.1); color: #fff; }
+.composer-model-item-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.composer-model-item-badge { color:#8f8f8f; font-size:10px; flex-shrink:0; margin-left:8px; }
+.composer-model-empty { padding: 10px; font-size: 12px; color: #a0a0a0; }
 .composer-status {
   font-size: 11px;
   color: #8a8a8a;
@@ -1304,6 +1338,51 @@ img, svg { display: block; }
   border: 1px solid rgba(255,255,255,0.13);
 }
 .btn-secondary:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.22); }
+
+/* Update banner */
+.update-banner {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  width: min(360px, calc(100vw - 36px));
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(18,18,18,0.98);
+  border: 1px solid rgba(255,255,255,0.12);
+  box-shadow: 0 14px 40px rgba(0,0,0,0.42);
+  z-index: 220;
+}
+.update-banner.hidden { display: none; }
+.update-banner-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #ececec;
+  margin-bottom: 12px;
+}
+.update-banner-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.update-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255,255,255,0.12);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.update-btn.secondary {
+  background: transparent;
+  color: #d6d6d6;
+}
+.update-btn.primary {
+  background: #f2f2f2;
+  color: #111;
+  border-color: #f2f2f2;
+}
+.update-btn:disabled { opacity: 0.6; cursor: default; }
 
 /* Toast */
 .toast {
