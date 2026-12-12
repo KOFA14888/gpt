@@ -40,7 +40,7 @@ jobs:
         id: build
         run: |
           $ErrorActionPreference = "Continue"
-          npx electron-builder --win portable nsis --publish never 2>&1 | Tee-Object -FilePath build.log
+          npm run build:win -- --publish never 2>&1 | Tee-Object -FilePath build.log
           $code = $LASTEXITCODE
           Write-Host "BUILD_EXIT_CODE=$code"
           exit $code
@@ -53,6 +53,28 @@ jobs:
         run: |
           Write-Host "=== BUILD LOG (last 200 lines) ==="
           if (Test-Path build.log) { Get-Content build.log -Tail 200 }
+
+      - name: Publish failure log to draft release
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "(no build.log)"
+          if (Test-Path build.log) {
+            $log = (Get-Content build.log -Tail 220) -join "`n"
+          }
+          $body = @"
+          ## Build failed (debug)
+
+          ``````text
+          $log
+          ``````
+          "@
+          $body | Out-File -FilePath fail_body.md -Encoding utf8
+          try { gh release delete "femboy-code-debug-log" -y --cleanup-tag 2>$null } catch {}
+          $global:LASTEXITCODE = 0
+          gh release create "femboy-code-debug-log" --draft --title "Femboy Code debug log" --notes-file fail_body.md --target "$env:GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build log on failure
         if: failure()

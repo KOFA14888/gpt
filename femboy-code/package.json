@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "description": "Femboy Code — a cute black & white AI coding assistant for your desktop.",
   "main": "src/main.js",
-  "author": "Femboy Code",
+  "author": {
+    "name": "Femboy Code",
+    "email": "femboy-code@example.com"
+  },
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -54,7 +57,15 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Femboy-Code-Setup-${version}-Windows.${ext}"
+    },
+    "portable": {
+      "artifactName": "Femboy-Code-Portable-${version}-Windows.${ext}"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KOFA14888/gpt.git"
   }
 }
