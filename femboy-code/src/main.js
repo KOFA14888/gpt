@@ -88,6 +88,14 @@ ipcMain.handle('window:isMaximized', (e) => {
   return BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false;
 });
 
+ipcMain.handle('app:setZoomFactor', (e, factor) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  if (!win) return;
+  const n = Math.min(1.3, Math.max(0.8, Number(factor) || 1));
+  win.webContents.setZoomFactor(n);
+  return n;
+});
+
 // Config
 ipcMain.handle('config:get', () => readConfig());
 ipcMain.handle('config:set', (_e, data) => {

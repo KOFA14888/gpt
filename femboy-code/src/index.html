@@ -124,7 +124,7 @@
 
           <div class="sidebar-footnote">
             <span class="footnote-dot"></span>
-            <span>v1.3.4</span>
+            <span>v1.3.5</span>
           </div>
         </div>
       </aside>
@@ -249,9 +249,10 @@
         <div class="form-grid">
           <label class="field">
             <span class="field-label">Провайдер</span>
-            <select class="field-input field-select" id="settingProvider">
+            <select class="field-input field-select visually-hidden-select" id="settingProvider" aria-hidden="true" tabindex="-1">
               <!-- options injected by JS -->
             </select>
+            <div class="field-static-value" id="providerCurrentLabel">OpenAI</div>
             <span class="field-hint" id="providerHint">OpenAI-compatible API.</span>
           </label>
 
@@ -260,11 +261,21 @@
               <span class="field-label">Модель</span>
               <button type="button" class="link-btn" id="btnLoadModels">Обновить список</button>
             </div>
-            <select class="field-input field-select" id="settingModelSelect">
+            <select class="field-input field-select visually-hidden-select" id="settingModelSelect" aria-hidden="true" tabindex="-1">
               <option value="">— Загрузка моделей... —</option>
             </select>
+            <div class="model-picker" id="settingsModelPicker">
+              <button type="button" class="model-picker-trigger" id="btnSettingsModelPicker">
+                <span id="settingsModelPickerLabel">Выбрать модель</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="model-picker-menu hidden" id="settingsModelMenu">
+                <input type="text" class="model-picker-search" id="settingsModelSearch" placeholder="Поиск модели..." />
+                <div class="model-picker-list" id="settingsModelList"></div>
+              </div>
+            </div>
             <input type="text" class="field-input" id="settingModel" placeholder="gpt-4o-mini" />
-            <span class="field-hint" id="modelHint">Выбери модель из списка.</span>
+            <span class="field-hint" id="modelHint">Выбери модель из списка или впиши вручную.</span>
           </div>
 
           <label class="field field-span-2">
@@ -285,7 +296,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Температура: <span id="tempValue">0.7</span></span>
+            <span class="field-label">Вариативность: <span id="tempValue">0.7</span></span>
             <input type="range" class="field-range" id="settingTemp" min="0" max="1.5" step="0.05" value="0.7" />
             <div class="range-scale"><span>точнее</span><span>свободнее</span></div>
           </label>

@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('femboy', {
     close: () => ipcRenderer.invoke('window:close'),
     isMaximized: () => ipcRenderer.invoke('window:isMaximized')
   },
+  app: {
+    setZoomFactor: (factor) => ipcRenderer.invoke('app:setZoomFactor', factor)
+  },
   config: {
     get: () => ipcRenderer.invoke('config:get'),
     set: (data) => ipcRenderer.invoke('config:set', data)

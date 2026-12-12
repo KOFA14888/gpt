@@ -320,6 +320,7 @@
     temperature: 0.7,
     uiScale: 1,
     modelByProvider: {},
+    apiKeyByProvider: {},
     systemPrompt:
 `Ты — Femboy Code, минималистичный и полезный AI-ассистент для программирования.
 Отвечай ясно, по делу и дружелюбно. Давай рабочие решения, примеры кода и объяснения.
@@ -405,14 +406,22 @@
     settingProvider: $('settingProvider'),
     providerStrip: $('providerStrip'),
     providerHint: $('providerHint'),
+    providerCurrentLabel: $('providerCurrentLabel'),
     settingBaseUrl: $('settingBaseUrl'),
     settingApiKey: $('settingApiKey'),
     settingModel: $('settingModel'),
     settingModelSelect: $('settingModelSelect'),
     btnLoadModels: $('btnLoadModels'),
     modelHint: $('modelHint'),
+    btnSettingsModelPicker: $('btnSettingsModelPicker'),
+    settingsModelPickerLabel: $('settingsModelPickerLabel'),
+    settingsModelMenu: $('settingsModelMenu'),
+    settingsModelSearch: $('settingsModelSearch'),
+    settingsModelList: $('settingsModelList'),
     settingTemp: $('settingTemp'),
     settingSystem: $('settingSystem'),
+    settingUiScale: $('settingUiScale'),
+    uiScaleValue: $('uiScaleValue'),
     tempValue: $('tempValue'),
     btnToggleKey: $('btnToggleKey'),
 
@@ -548,6 +557,13 @@
     const uiScale = Number(merged.uiScale);
     merged.uiScale = Number.isFinite(uiScale) ? Math.min(1.3, Math.max(0.8, uiScale)) : 1;
     if (!merged.modelByProvider || typeof merged.modelByProvider !== 'object') merged.modelByProvider = {};
+    if (!merged.apiKeyByProvider || typeof merged.apiKeyByProvider !== 'object') merged.apiKeyByProvider = {};
+    // migrate legacy single apiKey to provider bucket
+    const pid = merged.provider || 'openai';
+    if (merged.apiKey && !merged.apiKeyByProvider[pid]) {
+      merged.apiKeyByProvider[pid] = String(merged.apiKey);
+    }
+    merged.apiKey = String(merged.apiKeyByProvider[pid] || merged.apiKey || '');
     merged.baseUrl = String(merged.baseUrl || '').trim().replace(/\/+$/, '');
     return merged;
   }
@@ -1193,6 +1209,12 @@
       btn.dataset.providerId = p.id;
       btn.textContent = p.name;
       btn.addEventListener('click', () => {
+        // stash current provider key before switching
+        const currentId = dom.settingProvider.value || state.settings.provider || 'openai';
+        if (!state.settings.apiKeyByProvider || typeof state.settings.apiKeyByProvider !== 'object') {
+          state.settings.apiKeyByProvider = {};
+        }
+        state.settings.apiKeyByProvider[currentId] = dom.settingApiKey.value.trim();
         selectProvider(p.id, { applyPreset: true });
       });
       dom.providerStrip.appendChild(btn);
@@ -1215,6 +1237,8 @@
       opt.textContent = m;
       dom.settingModelSelect.appendChild(opt);
     }
+
+    if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
 
     // Also update datalist-like hint
     dom.modelHint.textContent = models.length
@@ -1285,22 +1309,27 @@
         }
       }
 
-      // For local providers, API key isn't required
-      if ((provider.id === 'ollama' || provider.id === 'lmstudio') && !dom.settingApiKey.value.trim()) {
+      if ((provider.id === 'ollama' || provider.id === 'lmstudio')) {
         dom.settingApiKey.placeholder = '(не нужен)';
+      } else {
+        dom.settingApiKey.placeholder = 'sk-...';
       }
+
+      const rememberedKey = state.settings?.apiKeyByProvider?.[provider.id];
+      dom.settingApiKey.value = rememberedKey || '';
+    } else {
+      const rememberedKey = state.settings?.apiKeyByProvider?.[provider.id];
+      if (rememberedKey != null && !dom.settingApiKey.value) dom.settingApiKey.value = rememberedKey;
     }
 
-    // Sync select to current model value
-    syncModelSelectToInput();
+    if (dom.providerCurrentLabel) dom.providerCurrentLabel.textContent = provider.name || provider.id;
 
-    // Auto-load models for non-custom providers (from API)
+    syncModelSelectToInput();
+    if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
+
     if (provider.id !== 'custom' && applyPreset) {
       dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей из API... —</option>';
       loadModelsFromProvider({ silent: true, fallbackToPresets: true });
-    } else if (provider.id !== 'custom') {
-      // even when not applying preset (e.g. opening settings), try API
-      // but keep existing options visible until loaded
     }
   }
 
@@ -1308,6 +1337,7 @@
     const val = dom.settingModel.value.trim();
     if (!val) {
       dom.settingModelSelect.value = '';
+      if (dom.settingsModelPickerLabel) dom.settingsModelPickerLabel.textContent = 'Выбрать модель';
       return;
     }
     const has = Array.from(dom.settingModelSelect.options).some(o => o.value === val);
@@ -1319,6 +1349,75 @@
       dom.settingModelSelect.appendChild(opt);
     }
     dom.settingModelSelect.value = val;
+    if (dom.settingsModelPickerLabel) dom.settingsModelPickerLabel.textContent = val;
+  }
+
+  function getSettingsModelOptions() {
+    const out = [];
+    const seen = new Set();
+    if (dom.settingModelSelect) {
+      for (const opt of Array.from(dom.settingModelSelect.options)) {
+        const v = String(opt.value || '').trim();
+        if (!v || seen.has(v)) continue;
+        seen.add(v);
+        out.push(v);
+      }
+    }
+    const current = String(dom.settingModel?.value || '').trim();
+    if (current && !seen.has(current)) out.unshift(current);
+    return out;
+  }
+
+  function syncSettingsModelPicker() {
+    if (!dom.settingsModelList) return;
+    const current = String(dom.settingModel?.value || '').trim();
+    if (dom.settingsModelPickerLabel) dom.settingsModelPickerLabel.textContent = current || 'Выбрать модель';
+
+    const q = String(dom.settingsModelSearch?.value || '').trim().toLowerCase();
+    const models = getSettingsModelOptions();
+    const filtered = q ? models.filter(m => m.toLowerCase().includes(q)) : models;
+
+    dom.settingsModelList.innerHTML = '';
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'model-picker-empty';
+      empty.textContent = models.length ? 'Ничего не найдено.' : 'Список моделей пуст. Нажми «Обновить список».';
+      dom.settingsModelList.appendChild(empty);
+      return;
+    }
+
+    for (const m of filtered) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'model-picker-item' + (m === current ? ' active' : '');
+      item.innerHTML = `<span class="model-picker-item-name"></span>`;
+      item.querySelector('.model-picker-item-name').textContent = m;
+      item.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dom.settingModel.value = m;
+        syncModelSelectToInput();
+        closeSettingsModelMenu();
+      });
+      dom.settingsModelList.appendChild(item);
+    }
+  }
+
+  function openSettingsModelMenu() {
+    if (!dom.settingsModelMenu) return;
+    syncSettingsModelPicker();
+    dom.settingsModelMenu.classList.remove('hidden');
+    setTimeout(() => dom.settingsModelSearch?.focus(), 0);
+  }
+
+  function closeSettingsModelMenu() {
+    dom.settingsModelMenu?.classList.add('hidden');
+  }
+
+  function toggleSettingsModelMenu() {
+    if (!dom.settingsModelMenu) return;
+    if (dom.settingsModelMenu.classList.contains('hidden')) openSettingsModelMenu();
+    else closeSettingsModelMenu();
   }
 
   function openSettings() {
@@ -1326,9 +1425,11 @@
     const providerId = state.settings.provider || detectProviderFromSettings(state.settings);
     populateProviderStrip(providerId);
 
+    const providerKey = state.settings.apiKeyByProvider?.[providerId] || state.settings.apiKey || '';
+
     dom.settingProvider.value = providerId;
     dom.settingBaseUrl.value = state.settings.baseUrl || '';
-    dom.settingApiKey.value = state.settings.apiKey || '';
+    dom.settingApiKey.value = providerKey;
     dom.settingModel.value = state.settings.model || '';
     dom.settingTemp.value = String(state.settings.temperature ?? 0.7);
     dom.settingSystem.value = state.settings.systemPrompt || '';
@@ -1340,12 +1441,12 @@
     // Restore actual values after selectProvider (which may adjust hints/placeholders)
     dom.settingBaseUrl.value = state.settings.baseUrl || getProviderById(providerId).baseUrl || '';
     dom.settingModel.value = state.settings.model || getProviderById(providerId).defaultModel || '';
-    dom.settingApiKey.value = state.settings.apiKey || '';
+    dom.settingApiKey.value = providerKey;
     syncModelSelectToInput();
+    if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
 
     dom.settingsModal.classList.add('open');
 
-    // Auto-load models for non-custom providers when opening settings
     if (providerId !== 'custom') {
       loadModelsFromProvider({ silent: true });
     }
@@ -1368,7 +1469,14 @@
 
   function applyUiScale(scale) {
     const n = Math.min(1.3, Math.max(0.8, Number(scale) || 1));
-    document.documentElement.style.zoom = String(n);
+    if (window.femboy?.app?.setZoomFactor) {
+      document.documentElement.style.zoom = '';
+      window.femboy.app.setZoomFactor(n).catch(() => {
+        document.documentElement.style.zoom = String(n);
+      });
+    } else {
+      document.documentElement.style.zoom = String(n);
+    }
   }
 
   function saveSettingsFromForm() {
@@ -1381,11 +1489,15 @@
     const systemPrompt = dom.settingSystem.value.trim() || DEFAULT_SETTINGS.systemPrompt;
     const uiScale = Math.min(1.3, Math.max(0.8, parseFloat(dom.settingUiScale?.value || '1') || 1));
 
+    const apiKeyByProvider = { ...(state.settings.apiKeyByProvider || {}) };
+    apiKeyByProvider[provider.id] = apiKey;
+
     state.settings = {
       ...state.settings,
       provider: provider.id,
       baseUrl: baseUrl || provider.baseUrl || '',
       apiKey,
+      apiKeyByProvider,
       model,
       temperature: Number.isFinite(temperature) ? temperature : DEFAULT_SETTINGS.temperature,
       uiScale,
@@ -1407,7 +1519,7 @@
 
   function resetSettings() {
     if (!confirm('Сбросить настройки к значениям по умолчанию?')) return;
-    state.settings = { ...DEFAULT_SETTINGS, modelByProvider: {} };
+    state.settings = { ...DEFAULT_SETTINGS, modelByProvider: {}, apiKeyByProvider: {} };
     state.availableModels = [];
     state.availableModelsProviderId = null;
     saveStore();
@@ -1416,24 +1528,32 @@
     showToast('Настройки сброшены');
   }
 
-  function syncComposerModelSelect() {
-    const menu = dom.composerModelMenu;
-    const label = dom.composerModelLabel;
-    const btn = dom.btnComposerModel;
-    if (!menu || !label || !btn) return;
-
+  function getAvailableModelsForCurrentProvider() {
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
     const current = String(state.settings.model || '').trim();
     const ownPresets = Array.isArray(provider.models) ? provider.models : [];
     const cached = (state.availableModelsProviderId === provider.id && Array.isArray(state.availableModels))
       ? state.availableModels
       : ownPresets;
-    const models = [...new Set([...(cached.length ? cached : ownPresets), ...(current ? [current] : [])])].filter(Boolean);
+    return [...new Set([...(cached.length ? cached : ownPresets), ...(current ? [current] : [])])].filter(Boolean);
+  }
+
+  function syncComposerModelSelect() {
+    const menu = dom.composerModelMenu;
+    const label = dom.composerModelLabel;
+    const btn = dom.btnComposerModel;
+    if (!menu || !label || !btn) return;
+
+    const current = String(state.settings.model || '').trim();
+    const models = getAvailableModelsForCurrentProvider();
 
     label.textContent = current || (models.length ? 'Выбрать модель' : 'Модель');
     btn.title = current ? `Модель: ${current}` : 'Выбрать модель';
 
+    const existingSearch = menu.querySelector('.model-picker-search');
+    const prevQuery = existingSearch ? existingSearch.value : '';
     menu.innerHTML = '';
+
     if (!models.length) {
       const empty = document.createElement('div');
       empty.className = 'composer-model-empty';
@@ -1442,21 +1562,54 @@
       return;
     }
 
-    for (const m of models) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'composer-model-item' + (m === current ? ' active' : '');
-      item.dataset.model = m;
-      item.innerHTML = `<span class="composer-model-item-name"></span>${m === current ? '<span class="composer-model-item-badge">активна</span>' : ''}`;
-      item.querySelector('.composer-model-item-name').textContent = m;
-      item.addEventListener('click', (e) => {
+    const search = document.createElement('input');
+    search.type = 'text';
+    search.className = 'model-picker-search';
+    search.placeholder = 'Поиск модели...';
+    search.value = prevQuery;
+    menu.appendChild(search);
+
+    const list = document.createElement('div');
+    list.className = 'model-picker-list';
+    menu.appendChild(list);
+
+    const renderList = (query) => {
+      const q = String(query || '').trim().toLowerCase();
+      list.innerHTML = '';
+      const filtered = q ? models.filter(m => m.toLowerCase().includes(q)) : models;
+      if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.className = 'model-picker-empty';
+        empty.textContent = 'Ничего не найдено.';
+        list.appendChild(empty);
+        return;
+      }
+      for (const m of filtered) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'composer-model-item' + (m === current ? ' active' : '');
+        item.dataset.model = m;
+        item.innerHTML = `<span class="composer-model-item-name"></span>${m === current ? '<span class="composer-model-item-badge">активна</span>' : ''}`;
+        item.querySelector('.composer-model-item-name').textContent = m;
+        item.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setModelFromComposer(m);
+          closeComposerModelMenu();
+        });
+        list.appendChild(item);
+      }
+    };
+
+    search.addEventListener('input', () => renderList(search.value));
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation();
-        setModelFromComposer(m);
         closeComposerModelMenu();
-      });
-      menu.appendChild(item);
-    }
+      }
+    });
+
+    renderList(prevQuery);
   }
 
   function closeComposerModelMenu() {
@@ -1470,6 +1623,12 @@
     if (willOpen) {
       syncComposerModelSelect();
       dom.composerModelMenu.classList.remove('hidden');
+      const search = dom.composerModelMenu.querySelector('.model-picker-search');
+      if (search) {
+        search.value = '';
+        search.dispatchEvent(new Event('input'));
+        setTimeout(() => search.focus(), 0);
+      }
     } else {
       dom.composerModelMenu.classList.add('hidden');
     }
@@ -1603,6 +1762,7 @@
       syncModelSelectToInput();
       state.availableModels = merged;
       state.availableModelsProviderId = providerId;
+      syncSettingsModelPicker();
       // also update in-chat picker if this provider is the active one
       if ((state.settings.provider || detectProviderFromSettings(state.settings)) === providerId) {
         syncComposerModelSelect();
@@ -3404,6 +3564,8 @@
     dom.settingModelSelect.addEventListener('change', () => {
       const val = dom.settingModelSelect.value;
       if (val) dom.settingModel.value = val;
+      if (dom.settingsModelPickerLabel) dom.settingsModelPickerLabel.textContent = dom.settingModel.value.trim() || 'Выбрать модель';
+      syncSettingsModelPicker();
     });
 
     // Load models
@@ -3412,6 +3574,26 @@
       e.stopPropagation();
       loadModelsFromProvider();
     });
+
+    // Settings model picker
+    if (dom.btnSettingsModelPicker) {
+      dom.btnSettingsModelPicker.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSettingsModelMenu();
+      });
+    }
+    if (dom.settingsModelSearch) {
+      dom.settingsModelSearch.addEventListener('input', () => syncSettingsModelPicker());
+      dom.settingsModelSearch.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); closeSettingsModelMenu(); }
+      });
+    }
+    if (dom.settingModel) {
+      dom.settingModel.addEventListener('input', () => {
+        if (dom.settingsModelPickerLabel) dom.settingsModelPickerLabel.textContent = dom.settingModel.value.trim() || 'Выбрать модель';
+      });
+    }
 
     // Auto-reload models when baseUrl/apiKey change (debounced)
     const debouncedAutoLoad = debounce(() => {
@@ -3472,9 +3654,14 @@
     document.addEventListener('click', (e) => {
       const menu = dom.composerModelMenu;
       const btn = dom.btnComposerModel;
-      if (!menu || menu.classList.contains('hidden')) return;
-      if (menu.contains(e.target) || (btn && btn.contains(e.target))) return;
-      closeComposerModelMenu();
+      if (menu && !menu.classList.contains('hidden')) {
+        if (!(menu.contains(e.target) || (btn && btn.contains(e.target)))) closeComposerModelMenu();
+      }
+      const smenu = dom.settingsModelMenu;
+      const sbtn = dom.btnSettingsModelPicker;
+      if (smenu && !smenu.classList.contains('hidden')) {
+        if (!(smenu.contains(e.target) || (sbtn && sbtn.contains(e.target)))) closeSettingsModelMenu();
+      }
     });
     if (dom.btnAttach && dom.fileInput) {
       dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
@@ -3651,7 +3838,7 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.4 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.5 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   if (document.readyState === 'loading') {
