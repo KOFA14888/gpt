@@ -27,10 +27,10 @@ function writeConfig(data) {
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1360,
-    height: 860,
-    minWidth: 980,
-    minHeight: 640,
+    width: 1320,
+    height: 840,
+    minWidth: 920,
+    minHeight: 600,
     frame: false,
     backgroundColor: '#0a0a0a',
     titleBarStyle: 'hidden',
@@ -45,7 +45,6 @@ function createWindow() {
   });
 
   win.once('ready-to-show', () => win.show());
-
   win.loadFile(path.join(__dirname, 'index.html'));
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -60,7 +59,6 @@ function createWindow() {
 
 app.whenReady().then(() => {
   createWindow();
-
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -117,29 +115,117 @@ ipcMain.handle('backgrounds:list', () => {
   }
 });
 
-// Chat completion proxy (streaming) to avoid CORS issues.
-// Sends chunks back via event channel.
-ipcMain.handle('chat:request', async (event, payload) => {
-  const { baseUrl, apiKey, body } = payload || {};
-  if (!baseUrl || typeof baseUrl !== 'string') {
-    throw new Error('API base URL is missing.');
+function normalizeBaseUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+function detectProvider(payload) {
+  const explicit = String(payload?.provider || '').trim().toLowerCase();
+  if (explicit === 'anthropic') return 'anthropic';
+  if (explicit === 'openai-compatible' || explicit === 'openai') return 'openai-compatible';
+  const base = normalizeBaseUrl(payload?.baseUrl).toLowerCase();
+  if (base.includes('anthropic.com')) return 'anthropic';
+  return 'openai-compatible';
+}
+
+function buildRequestOptions(payload) {
+  const provider = detectProvider(payload);
+  const baseUrl = normalizeBaseUrl(payload?.baseUrl);
+  const apiKey = String(payload?.apiKey || '').trim();
+  const rawBody = payload?.body && typeof payload.body === 'object' ? payload.body : {};
+  const model = String(rawBody.model || '').trim();
+  const messages = Array.isArray(rawBody.messages) ? rawBody.messages : [];
+  const temperature = Number.isFinite(Number(rawBody.temperature)) ? Number(rawBody.temperature) : 0.7;
+  const stream = rawBody.stream !== false;
+
+  if (!baseUrl) throw new Error('API base URL is missing.');
+  if (!model) throw new Error('Model is missing.');
+
+  if (provider === 'anthropic') {
+    // Anthropic Messages API
+    let endpoint = baseUrl;
+    if (endpoint.endsWith('/messages')) {
+      // full endpoint already
+    } else if (endpoint.endsWith('/v1')) {
+      endpoint = endpoint + '/messages';
+    } else {
+      endpoint = endpoint + '/v1/messages';
+    }
+
+    const systemParts = [];
+    const outMessages = [];
+    for (const m of messages) {
+      if (!m || typeof m !== 'object') continue;
+      const role = m.role;
+      const content = typeof m.content === 'string' ? m.content : '';
+      if (role === 'system') {
+        if (content.trim()) systemParts.push(content);
+        continue;
+      }
+      if (role === 'user' || role === 'assistant') {
+        outMessages.push({ role, content });
+      }
+    }
+
+    // Anthropic requires at least one message; also ensure alternation starts properly.
+    if (outMessages.length === 0) {
+      throw new Error('No messages to send.');
+    }
+
+    const body = {
+      model,
+      messages: outMessages,
+      max_tokens: 4096,
+      temperature,
+      stream
+    };
+    const system = systemParts.join('\n\n').trim();
+    if (system) body.system = system;
+
+    const urlObj = new URL(endpoint);
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    };
+    return { provider, urlObj, headers, body };
   }
 
-  const urlStr = baseUrl.replace(/\/+$/, '') + '/chat/completions';
-  const urlObj = new URL(urlStr);
-  const isHttps = urlObj.protocol === 'https:';
-  const lib = isHttps ? https : http;
+  // OpenAI-compatible
+  let endpoint = baseUrl;
+  if (endpoint.endsWith('/chat/completions')) {
+    // already full
+  } else {
+    endpoint = endpoint + '/chat/completions';
+  }
 
-  const bodyStr = JSON.stringify(body);
+  const body = {
+    model,
+    messages: messages.map(m => ({
+      role: m.role,
+      content: typeof m.content === 'string' ? m.content : ''
+    })).filter(m => m.role === 'system' || m.role === 'user' || m.role === 'assistant'),
+    temperature,
+    stream
+  };
+
+  const urlObj = new URL(endpoint);
   const headers = {
-    'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(bodyStr)
+    'Content-Type': 'application/json'
   };
   if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+  return { provider, urlObj, headers, body };
+}
 
+function requestChatCompletion(event, payload) {
   const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const { provider, urlObj, headers, body } = buildRequestOptions(payload);
+  const isHttps = urlObj.protocol === 'https:';
+  const lib = isHttps ? https : http;
+  const bodyStr = JSON.stringify(body);
+  headers['Content-Length'] = Buffer.byteLength(bodyStr);
 
-  return await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const req = lib.request({
       protocol: urlObj.protocol,
       hostname: urlObj.hostname,
@@ -150,44 +236,72 @@ ipcMain.handle('chat:request', async (event, payload) => {
     }, (res) => {
       let buffer = '';
       let fullText = '';
+      let errorBody = '';
       const status = res.statusCode || 0;
+      const contentType = String(res.headers['content-type'] || '').toLowerCase();
 
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
+        // If it's clearly an error JSON response (non-200), accumulate for message.
+        if (status >= 400 && !contentType.includes('text/event-stream')) {
+          errorBody += chunk;
+          if (errorBody.length > 8000) errorBody = errorBody.slice(0, 8000);
+          return;
+        }
+
         buffer += chunk;
 
         // SSE parsing
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
         for (const line of lines) {
-          const trimmed = line.trim();
+          const trimmed = line.trimEnd();
           if (!trimmed) continue;
           if (!trimmed.startsWith('data:')) continue;
           const data = trimmed.slice(5).trim();
-          if (data === '[DONE]') continue;
+          if (!data || data === '[DONE]') continue;
           try {
             const parsed = JSON.parse(data);
-            // OpenAI-style delta
+
+            // OpenAI-compatible delta
             const delta = parsed?.choices?.[0]?.delta?.content;
             if (typeof delta === 'string' && delta.length > 0) {
               fullText += delta;
               event.sender.send('chat:chunk', { requestId, delta, done: false });
-            } else {
-              // Some providers return full message
-              const msg = parsed?.choices?.[0]?.message?.content;
-              if (typeof msg === 'string' && msg.length > 0 && fullText.length === 0) {
-                fullText = msg;
-                event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
+              continue;
+            }
+
+            // OpenAI-compatible full message
+            const msg = parsed?.choices?.[0]?.message?.content;
+            if (typeof msg === 'string' && msg.length > 0 && fullText.length === 0) {
+              fullText = msg;
+              event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
+              continue;
+            }
+
+            // Anthropic content_block_delta
+            if (parsed?.type === 'content_block_delta') {
+              const t = parsed?.delta?.text;
+              if (typeof t === 'string' && t.length > 0) {
+                fullText += t;
+                event.sender.send('chat:chunk', { requestId, delta: t, done: false });
               }
+              continue;
+            }
+
+            // Anthropic error inside stream
+            if (parsed?.type === 'error') {
+              const m = parsed?.error?.message || parsed?.message || 'Anthropic stream error';
+              errorBody = m;
             }
           } catch {
-            // Non-JSON data line; ignore
+            // ignore non-JSON data
           }
         }
       });
 
       res.on('end', () => {
-        // Try to parse any remaining buffer as a full JSON response (non-streaming fallback)
+        // Flush remaining buffer
         if (buffer.trim()) {
           const trimmed = buffer.trim();
           if (trimmed.startsWith('data:')) {
@@ -195,7 +309,11 @@ ipcMain.handle('chat:request', async (event, payload) => {
             if (data && data !== '[DONE]') {
               try {
                 const parsed = JSON.parse(data);
-                const delta = parsed?.choices?.[0]?.delta?.content || parsed?.choices?.[0]?.message?.content;
+                const delta =
+                  parsed?.choices?.[0]?.delta?.content ||
+                  parsed?.choices?.[0]?.message?.content ||
+                  (parsed?.type === 'content_block_delta' ? parsed?.delta?.text : null) ||
+                  (Array.isArray(parsed?.content) ? parsed.content.map(c => c?.text || '').join('') : null);
                 if (typeof delta === 'string' && delta.length > 0) {
                   fullText += delta;
                   event.sender.send('chat:chunk', { requestId, delta, done: false });
@@ -203,6 +321,7 @@ ipcMain.handle('chat:request', async (event, payload) => {
               } catch { /* ignore */ }
             }
           } else {
+            // Maybe a plain JSON response (non-streaming or error)
             try {
               const parsed = JSON.parse(trimmed);
               if (status >= 400) {
@@ -210,10 +329,22 @@ ipcMain.handle('chat:request', async (event, payload) => {
                 reject(new Error(`API error (${status}): ${errMsg}`));
                 return;
               }
+              // OpenAI non-streaming
               const msg = parsed?.choices?.[0]?.message?.content;
               if (typeof msg === 'string' && fullText.length === 0) {
                 fullText = msg;
                 event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
+              }
+              // Anthropic non-streaming
+              if (!msg && Array.isArray(parsed?.content) && fullText.length === 0) {
+                const text = parsed.content
+                  .filter(p => p && p.type === 'text' && typeof p.text === 'string')
+                  .map(p => p.text)
+                  .join('');
+                if (text) {
+                  fullText = text;
+                  event.sender.send('chat:chunk', { requestId, delta: text, done: false });
+                }
               }
             } catch {
               if (status >= 400) {
@@ -225,12 +356,17 @@ ipcMain.handle('chat:request', async (event, payload) => {
         }
 
         if (status >= 400 && fullText.length === 0) {
-          reject(new Error(`API error (${status})`));
+          let msg = errorBody.trim();
+          try {
+            const parsed = JSON.parse(msg);
+            msg = parsed?.error?.message || parsed?.message || msg;
+          } catch { /* keep raw */ }
+          reject(new Error(`API error (${status})${msg ? ': ' + msg.slice(0, 500) : ''}`));
           return;
         }
 
         event.sender.send('chat:chunk', { requestId, delta: '', done: true });
-        resolve({ requestId, ok: true, status, text: fullText });
+        resolve({ requestId, ok: true, status, text: fullText, provider });
       });
     });
 
@@ -241,4 +377,8 @@ ipcMain.handle('chat:request', async (event, payload) => {
     req.write(bodyStr);
     req.end();
   });
+}
+
+ipcMain.handle('chat:request', async (event, payload) => {
+  return await requestChatCompletion(event, payload);
 });

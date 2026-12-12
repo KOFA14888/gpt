@@ -1,112 +1,118 @@
 # Femboy Code
 
-Красивое десктопное приложение в чёрно-белом стиле — твой собственный мини-OpenCode с GUI.  
-Название: **Femboy Code**.  
+Минималистичное десктопное приложение (Electron) в чёрно-белом стиле — **Femboy Code**.  
 Фон: бойкиссер-картинки (можно менять кнопкой «Сменить фон»).
 
-## Что внутри
+## Что нового в v1.1.0
 
-- Красивый графический интерфейс (Electron)
-- Чёрно-белая эстетика + стеклянные панели
-- Фон с картинками (бойкиссер) + кнопка смены фона
-- Чаты (создание / удаление / история)
-- Режимы **Build** и **Plan** (как в OpenCode)
-- Поддержка OpenAI-compatible API (OpenAI, OpenRouter, LM Studio, Ollama и т.д.)
-- Стриминг ответов, подсветка блоков кода, кнопка копирования кода
-- Сохранение настроек и чатов локально
+- Более минималистичный интерфейс
+- Выбор провайдера в настройках (быстрые пресеты)
+- Больше поддерживаемых провайдеров
+- Исправления визуальных багов (в том числе заголовок/меню)
 
-## Как запустить на ПК (Windows / macOS / Linux)
+## Поддерживаемые провайдеры
+
+- **OpenAI** (GPT-4o, GPT-4.1, o4-mini и др.)
+- **OpenRouter** (много моделей через один ключ)
+- **Anthropic (Claude)** (нативный Messages API)
+- **Google Gemini** (OpenAI-compatible endpoint)
+- **DeepSeek**
+- **Groq**
+- **Mistral**
+- **xAI (Grok)**
+- **Together AI**
+- **Fireworks**
+- **Perplexity**
+- **Cohere**
+- **Ollama** (локально)
+- **LM Studio** (локально)
+- **Custom** (любой OpenAI-compatible endpoint)
+
+## Запуск на ПК (Windows / macOS / Linux)
 
 ### 1) Установи Node.js
-Скачай и установи Node.js LTS (версия 18+): https://nodejs.org/
-
-Проверка в терминале:
-```bash
-node -v
-npm -v
-```
+Node.js LTS (18+): https://nodejs.org/
 
 ### 2) Установи зависимости
-Открой терминал в папке проекта:
 
 ```bash
 cd femboy-code
 npm install
 ```
 
-### 3) Запусти приложение
+### 3) Запусти
 
 ```bash
 npm start
 ```
 
-Откроется окно **Femboy Code**.
+## Настройка API
 
-## Как подключить ИИ (чтобы он реально отвечал)
+1. Открой **Настройки** (кнопка в сайдбаре или клик по названию модели сверху)
+2. Выбери провайдера
+3. Вставь **API Key**
+4. При необходимости измени **Model** и **Base URL**
+5. Нажми **Сохранить**
 
-1. Нажми **Настройки** (шестерёнка).
-2. Заполни:
-   - **API Base URL** — например `https://api.openai.com/v1`
-   - **API Key** — твой ключ
-   - **Модель** — например `gpt-4o-mini`
-3. Нажми **Сохранить**.
-
-### Примеры настройки
+### Примеры
 
 **OpenAI**
+- Provider: OpenAI
 - Base URL: `https://api.openai.com/v1`
-- Model: `gpt-4o-mini` (или другая доступная тебе)
+- Model: `gpt-4o-mini`
 
-**Ollama (локально, бесплатно)**
-- Сначала установи Ollama и скачай модель (например `ollama pull llama3.1`)
+**OpenRouter**
+- Provider: OpenRouter
+- Base URL: `https://openrouter.ai/api/v1`
+- Model: `openai/gpt-4o-mini` (или любая доступная модель)
+
+**Anthropic (Claude)**
+- Provider: Anthropic (Claude)
+- Base URL: `https://api.anthropic.com/v1`
+- Model: `claude-sonnet-4-20250514`
+
+**Gemini**
+- Provider: Google Gemini
+- Base URL: `https://generativelanguage.googleapis.com/v1beta/openai`
+- Model: `gemini-2.0-flash`
+
+**Ollama (локально)**
+- Provider: Ollama
 - Base URL: `http://localhost:11434/v1`
-- API Key: можно оставить пустым (или любой текст)
-- Model: `llama3.1`
+- API key: можно оставить пустым
+- Model: `llama3.1` (или любая локальная модель)
 
-**OpenRouter / другой OpenAI-compatible провайдер**
-- Base URL: URL провайдера (обычно заканчивается на `/v1`)
-- API Key: ключ провайдера
-- Model: имя модели у провайдера
-
-## Сборка .exe (Windows)
-
-На Windows можно собрать установщик/portable версию:
+## Сборка Windows (.exe)
 
 ```bash
 npm run build:win
 ```
 
-Готовые файлы появятся в папке `dist/`.
+Готовые файлы появятся в `dist/`.
 
-> Примечание: сборка под Windows лучше всего выполняется на Windows.
+## Фоны
 
-## Где лежат фоны
+Картинки лежат в:
 
-Картинки фона находятся в:
-
-```
+```text
 assets/backgrounds/
 ```
 
-Можно добавить свои картинки (`.png`, `.jpg`, `.webp`) в эту папку — приложение подхватит их.
+Можно добавлять свои `.png` / `.jpg` / `.webp` файлы.
 
-## Структура проекта
+## Структура
 
-```
+```text
 femboy-code/
   assets/
-    backgrounds/      # фоны (бойкиссеры)
+    backgrounds/
+    icon.ico
     icon.png
   src/
-    main.js           # Electron main process
-    preload.js        # безопасный мост IPC
-    index.html        # интерфейс
-    styles.css        # стили (чёрно-белая тема)
-    app.js            # логика UI/чатов/настроек
+    main.js
+    preload.js
+    index.html
+    styles.css
+    app.js
   package.json
 ```
-
-## Примечание
-
-Это независимый проект с собственным интерфейсом и названием **Femboy Code**.  
-Для ответов ИИ используется внешний API, который ты указываешь в настройках.

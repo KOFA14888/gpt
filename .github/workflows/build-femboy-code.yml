@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Release tag (e.g. femboy-code-v1.0.0)"
         required: false
-        default: "femboy-code-v1.0.0"
+        default: "femboy-code-v1.1.0"
   push:
     branches:
       - arena/9381e669-gpt
@@ -103,27 +103,30 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || 'femboy-code-v1.0.0' }}
-          name: Femboy Code v1.0.0 (Windows)
+          tag_name: ${{ github.event.inputs.release_tag || 'femboy-code-v1.1.0' }}
+          name: Femboy Code v1.1.0 (Windows)
           draft: false
           prerelease: false
           generate_release_notes: false
           make_latest: true
           body: |
-            ## Femboy Code v1.0.0
+            ## Femboy Code v1.1.0
 
-            Готовая Windows-сборка приложения **Femboy Code** (чёрно-белый boykisser-стиль).
+            Готовая Windows-сборка приложения **Femboy Code** (минималистичный чёрно-белый boykisser-стиль).
 
-            ### Что внутри
-            - `Femboy Code Setup *.exe` — установщик (NSIS)
-            - `Femboy Code *.exe` — portable версия (запуск без установки)
+            ### Что нового
+            - Более минималистичный интерфейс
+            - Больше провайдеров (OpenAI, OpenRouter, Anthropic/Claude, Gemini, DeepSeek, Groq, Mistral, xAI, Together, Fireworks, Perplexity, Cohere, Ollama, LM Studio, Custom)
+            - Исправления визуальных багов
+
+            ### Файлы
+            - `Femboy-Code-Setup-1.1.0-Windows.exe` — установщик
+            - `Femboy-Code-Portable-1.1.0-Windows.exe` — portable версия
 
             ### Как пользоваться
-            1. Скачай portable `.exe` (или установщик) из Assets ниже
+            1. Скачай `.exe` из Assets ниже
             2. Запусти
-            3. Открой **Настройки** и укажи API Base URL / API Key / Model
-
-            > Для ответов ИИ нужен OpenAI-compatible API ключ (или локальный Ollama).
+            3. Открой **Настройки**, выбери провайдера, вставь API ключ и модель
           files: |
             femboy-code/dist/*.exe
         env:

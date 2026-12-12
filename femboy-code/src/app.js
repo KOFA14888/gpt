@@ -1,10 +1,193 @@
 /**
  * FEMBOY CODE — renderer app logic
- * Black & white aesthetic AI coding assistant.
+ * Minimal black & white AI coding assistant.
  */
-
 (() => {
   'use strict';
+
+  // --------------------------------------------------
+  // PROVIDERS
+  // --------------------------------------------------
+  const PROVIDERS = [
+    {
+      id: 'openai',
+      name: 'OpenAI',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.openai.com/v1',
+      defaultModel: 'gpt-4o-mini',
+      models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'o4-mini', 'o3-mini'],
+      placeholder: 'sk-...',
+      note: 'Официальный OpenAI API.'
+    },
+    {
+      id: 'openrouter',
+      name: 'OpenRouter',
+      type: 'openai-compatible',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      defaultModel: 'openai/gpt-4o-mini',
+      models: ['openai/gpt-4o-mini', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-pro', 'deepseek/deepseek-chat-v3-0324', 'meta-llama/llama-3.1-70b-instruct'],
+      placeholder: 'sk-or-...',
+      note: 'Один ключ для множества моделей (OpenAI, Claude, Gemini, DeepSeek и др.).'
+    },
+    {
+      id: 'anthropic',
+      name: 'Anthropic (Claude)',
+      type: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+      defaultModel: 'claude-sonnet-4-20250514',
+      models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest', 'claude-3-opus-latest'],
+      placeholder: 'sk-ant-...',
+      note: 'Нативный Anthropic Messages API (Claude).'
+    },
+    {
+      id: 'gemini',
+      name: 'Google Gemini',
+      type: 'openai-compatible',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      defaultModel: 'gemini-2.0-flash',
+      models: ['gemini-2.0-flash', 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-1.5-pro'],
+      placeholder: 'AIza...',
+      note: 'Gemini через OpenAI-compatible endpoint.'
+    },
+    {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.deepseek.com/v1',
+      defaultModel: 'deepseek-chat',
+      models: ['deepseek-chat', 'deepseek-reasoner'],
+      placeholder: 'sk-...',
+      note: 'DeepSeek API (chat/reasoner).'
+    },
+    {
+      id: 'groq',
+      name: 'Groq',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      defaultModel: 'llama-3.3-70b-versatile',
+      models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'gemma2-9b-it', 'mixtral-8x7b-32768'],
+      placeholder: 'gsk_...',
+      note: 'Быстрый inference на Groq.'
+    },
+    {
+      id: 'mistral',
+      name: 'Mistral',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.mistral.ai/v1',
+      defaultModel: 'mistral-small-latest',
+      models: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest', 'codestral-latest', 'pixtral-large-latest'],
+      placeholder: '...',
+      note: 'Mistral AI API.'
+    },
+    {
+      id: 'xai',
+      name: 'xAI (Grok)',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.x.ai/v1',
+      defaultModel: 'grok-2-latest',
+      models: ['grok-2-latest', 'grok-2-mini', 'grok-beta'],
+      placeholder: 'xai-...',
+      note: 'xAI Grok API.'
+    },
+    {
+      id: 'together',
+      name: 'Together AI',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.together.xyz/v1',
+      defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+      models: ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-Coder-32B-Instruct', 'deepseek-ai/DeepSeek-V3'],
+      placeholder: '...',
+      note: 'Together AI (open models).'
+    },
+    {
+      id: 'fireworks',
+      name: 'Fireworks',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.fireworks.ai/inference/v1',
+      defaultModel: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
+      models: ['accounts/fireworks/models/llama-v3p3-70b-instruct', 'accounts/fireworks/models/deepseek-v3'],
+      placeholder: '...',
+      note: 'Fireworks AI inference.'
+    },
+    {
+      id: 'perplexity',
+      name: 'Perplexity',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.perplexity.ai',
+      defaultModel: 'sonar',
+      models: ['sonar', 'sonar-pro', 'sonar-reasoning'],
+      placeholder: 'pplx-...',
+      note: 'Perplexity API (online models).'
+    },
+    {
+      id: 'cohere',
+      name: 'Cohere',
+      type: 'openai-compatible',
+      baseUrl: 'https://api.cohere.ai/compatibility/v1',
+      defaultModel: 'command-r-plus',
+      models: ['command-r-plus', 'command-r', 'command-a-03-2025'],
+      placeholder: '...',
+      note: 'Cohere compatibility endpoint.'
+    },
+    {
+      id: 'ollama',
+      name: 'Ollama (локально)',
+      type: 'openai-compatible',
+      baseUrl: 'http://localhost:11434/v1',
+      defaultModel: 'llama3.1',
+      models: ['llama3.1', 'qwen2.5-coder', 'deepseek-coder-v2', 'mistral', 'phi4'],
+      placeholder: '(не нужен)',
+      note: 'Локальный Ollama. Запусти Ollama и скачай модель.'
+    },
+    {
+      id: 'lmstudio',
+      name: 'LM Studio (локально)',
+      type: 'openai-compatible',
+      baseUrl: 'http://localhost:1234/v1',
+      defaultModel: 'local-model',
+      models: ['local-model'],
+      placeholder: '(не нужен)',
+      note: 'Локальный LM Studio server.'
+    },
+    {
+      id: 'custom',
+      name: 'Custom (OpenAI-compatible)',
+      type: 'openai-compatible',
+      baseUrl: '',
+      defaultModel: '',
+      models: [],
+      placeholder: 'sk-...',
+      note: 'Любой OpenAI-compatible endpoint.'
+    }
+  ];
+
+  function getProviderById(id) {
+    return PROVIDERS.find(p => p.id === id) || PROVIDERS.find(p => p.id === 'custom') || PROVIDERS[0];
+  }
+
+  function detectProviderFromSettings(settings) {
+    if (settings && settings.provider) {
+      const p = PROVIDERS.find(x => x.id === settings.provider);
+      if (p) return p.id;
+    }
+    const base = String(settings?.baseUrl || '').toLowerCase();
+    if (base.includes('openrouter.ai')) return 'openrouter';
+    if (base.includes('api.anthropic.com')) return 'anthropic';
+    if (base.includes('generativelanguage.googleapis.com')) return 'gemini';
+    if (base.includes('api.deepseek.com')) return 'deepseek';
+    if (base.includes('api.groq.com')) return 'groq';
+    if (base.includes('api.mistral.ai')) return 'mistral';
+    if (base.includes('api.x.ai')) return 'xai';
+    if (base.includes('api.together.xyz')) return 'together';
+    if (base.includes('api.fireworks.ai')) return 'fireworks';
+    if (base.includes('api.perplexity.ai')) return 'perplexity';
+    if (base.includes('cohere.ai')) return 'cohere';
+    if (base.includes('localhost:11434')) return 'ollama';
+    if (base.includes('localhost:1234')) return 'lmstudio';
+    if (base.includes('api.openai.com')) return 'openai';
+    if (base) return 'custom';
+    return 'openai';
+  }
 
   // --------------------------------------------------
   // CONSTANTS & DEFAULTS
@@ -12,18 +195,17 @@
   const STORAGE_KEY = 'femboy_code_v1';
 
   const DEFAULT_SETTINGS = {
+    provider: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
     model: 'gpt-4o-mini',
     temperature: 0.7,
     systemPrompt:
-`Ты — Femboy Code, стильный и полезный AI-ассистент для программирования и работы с кодом.
-Отвечай понятно, по делу и дружелюбно. Когда уместно, давай примеры кода, объяснения и лучшие практики.
-Если задача неоднозначная — задай уточняющие вопросы.
-Форматируй ответы аккуратно, используй Markdown.`
+`Ты — Femboy Code, минималистичный и полезный AI-ассистент для программирования.
+Отвечай ясно, по делу и дружелюбно. Давай рабочие решения, примеры кода и объяснения.
+Если задача неоднозначная — сначала уточни детали.
+Форматируй ответы Markdown.`
   };
-
-  const DEFAULT_WELCOME_BG = null; // will be set from assets
 
   // --------------------------------------------------
   // STATE
@@ -64,15 +246,17 @@
     sidebar: $('sidebar'),
     chatTitle: $('chatTitle'),
     chatSubtitle: $('chatSubtitle'),
-    modeToggle: $('modeToggle'),
     modeBuild: $('modeBuild'),
     modePlan: $('modePlan'),
+    modelPill: $('modelPill'),
+    modelPillDot: $('modelPillDot'),
     modelPillText: $('modelPillText'),
-    btnTopSettings: $('btnTopSettings'),
+    btnClearChat: $('btnClearChat'),
 
     // messages
     messages: $('messages'),
     welcomeScreen: $('welcomeScreen'),
+    welcomeNote: $('welcomeNote'),
     messageList: $('messageList'),
 
     // composer
@@ -80,10 +264,8 @@
     btnSend: $('btnSend'),
     sendIcon: $('sendIcon'),
     stopIcon: $('stopIcon'),
-    btnClearChat: $('btnClearChat'),
     charCount: $('charCount'),
     statusText: $('statusText'),
-    composerModeHint: $('composerModeHint'),
     composerModeText: $('composerModeText'),
 
     // settings modal
@@ -93,9 +275,14 @@
     btnSaveSettings: $('btnSaveSettings'),
     btnResetSettings: $('btnResetSettings'),
     welcomeOpenSettings: $('welcomeOpenSettings'),
+    welcomeOpenSettingsLink: $('welcomeOpenSettingsLink'),
+    settingProvider: $('settingProvider'),
+    providerStrip: $('providerStrip'),
+    providerHint: $('providerHint'),
     settingBaseUrl: $('settingBaseUrl'),
     settingApiKey: $('settingApiKey'),
     settingModel: $('settingModel'),
+    modelSuggestions: $('modelSuggestions'),
     settingTemp: $('settingTemp'),
     settingSystem: $('settingSystem'),
     tempValue: $('tempValue'),
@@ -188,9 +375,25 @@
     el.style.height = next + 'px';
   }
 
+  function isConfigured() {
+    const s = state.settings;
+    return Boolean(String(s.baseUrl || '').trim()) && Boolean(String(s.model || '').trim()) && Boolean(String(s.apiKey || '').trim() || s.provider === 'ollama' || s.provider === 'lmstudio');
+  }
+
   // --------------------------------------------------
   // PERSISTENCE
   // --------------------------------------------------
+  function normalizeSettings(raw) {
+    const merged = { ...DEFAULT_SETTINGS, ...(raw && typeof raw === 'object' ? raw : {}) };
+    merged.provider = detectProviderFromSettings(merged);
+    const provider = getProviderById(merged.provider);
+    if (!merged.baseUrl) merged.baseUrl = provider.baseUrl || DEFAULT_SETTINGS.baseUrl;
+    if (!merged.model) merged.model = provider.defaultModel || DEFAULT_SETTINGS.model;
+    merged.temperature = Math.min(2, Math.max(0, Number(merged.temperature)));
+    if (!Number.isFinite(merged.temperature)) merged.temperature = DEFAULT_SETTINGS.temperature;
+    return merged;
+  }
+
   function loadStore() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -198,7 +401,7 @@
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         if (parsed.settings && typeof parsed.settings === 'object') {
-          state.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+          state.settings = normalizeSettings(parsed.settings);
         }
         if (Array.isArray(parsed.chats)) {
           state.chats = parsed.chats.filter(c => c && typeof c === 'object' && c.id);
@@ -234,8 +437,6 @@
   }
 
   const saveStoreDebounced = debounce(saveStore, 250);
-
-  // --------------------------------------------------
   // MARKDOWN RENDERER (lightweight)
   // --------------------------------------------------
   function renderMarkdown(text) {
@@ -439,10 +640,11 @@
 
   function renderActiveChat() {
     const chat = getActiveChat();
+    updateWelcomeNote();
 
     if (!chat) {
       dom.chatTitle.textContent = 'Новый чат';
-      dom.chatSubtitle.textContent = 'Спроси что угодно — код, идеи, помощь';
+      dom.chatSubtitle.textContent = 'Готов к работе';
       dom.welcomeScreen.classList.remove('hidden');
       dom.messageList.classList.remove('visible');
       dom.messageList.innerHTML = '';
@@ -451,8 +653,8 @@
 
     dom.chatTitle.textContent = chat.title || 'Новый чат';
     dom.chatSubtitle.textContent = state.mode === 'plan'
-      ? 'Plan mode — думаю и планирую, без лишней спешки'
-      : 'Build mode — помогу писать и менять код';
+      ? 'Plan mode'
+      : 'Build mode';
 
     if (chat.messages.length === 0) {
       dom.welcomeScreen.classList.remove('hidden');
@@ -632,16 +834,105 @@
   }
 
   // --------------------------------------------------
-  // SETTINGS
+
   // --------------------------------------------------
+  // SETTINGS / PROVIDERS
+  // --------------------------------------------------
+  function updateWelcomeNote() {
+    if (!dom.welcomeNote) return;
+    dom.welcomeNote.classList.toggle('hidden', isConfigured());
+  }
+
+  function populateProviderSelect() {
+    dom.settingProvider.innerHTML = '';
+    for (const p of PROVIDERS) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      dom.settingProvider.appendChild(opt);
+    }
+  }
+
+  function populateProviderStrip(activeId) {
+    dom.providerStrip.innerHTML = '';
+    for (const p of PROVIDERS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'provider-chip' + (p.id === activeId ? ' active' : '');
+      btn.dataset.providerId = p.id;
+      btn.textContent = p.name;
+      btn.addEventListener('click', () => {
+        selectProvider(p.id, { applyPreset: true });
+      });
+      dom.providerStrip.appendChild(btn);
+    }
+  }
+
+  function setModelSuggestions(providerId) {
+    const provider = getProviderById(providerId);
+    dom.modelSuggestions.innerHTML = '';
+    for (const m of (provider.models || [])) {
+      const opt = document.createElement('option');
+      opt.value = m;
+      dom.modelSuggestions.appendChild(opt);
+    }
+  }
+
+  function updateProviderHint(providerId) {
+    const p = getProviderById(providerId);
+    dom.providerHint.textContent = p.note || '';
+    dom.settingBaseUrl.placeholder = p.baseUrl || 'https://...';
+    dom.settingApiKey.placeholder = p.placeholder || 'API key';
+  }
+
+  function selectProvider(providerId, { applyPreset = false } = {}) {
+    const provider = getProviderById(providerId);
+    dom.settingProvider.value = provider.id;
+
+    // Update chips active state
+    dom.providerStrip.querySelectorAll('.provider-chip').forEach(chip => {
+      chip.classList.toggle('active', chip.dataset.providerId === provider.id);
+    });
+
+    setModelSuggestions(provider.id);
+    updateProviderHint(provider.id);
+
+    if (applyPreset) {
+      if (provider.baseUrl) dom.settingBaseUrl.value = provider.baseUrl;
+      else if (provider.id === 'custom') dom.settingBaseUrl.value = '';
+
+      if (provider.defaultModel) {
+        dom.settingModel.value = provider.defaultModel;
+      } else if (provider.id === 'custom') {
+        // keep current model
+      }
+
+      // For local providers, API key isn't required
+      if ((provider.id === 'ollama' || provider.id === 'lmstudio') && !dom.settingApiKey.value.trim()) {
+        dom.settingApiKey.placeholder = '(не нужен)';
+      }
+    }
+  }
+
   function openSettings() {
+    populateProviderSelect();
+    const providerId = state.settings.provider || detectProviderFromSettings(state.settings);
+    populateProviderStrip(providerId);
+
+    dom.settingProvider.value = providerId;
     dom.settingBaseUrl.value = state.settings.baseUrl || '';
     dom.settingApiKey.value = state.settings.apiKey || '';
     dom.settingModel.value = state.settings.model || '';
     dom.settingTemp.value = String(state.settings.temperature ?? 0.7);
     dom.settingSystem.value = state.settings.systemPrompt || '';
-    dom.tempValue.textContent = Number(dom.settingTemp.value).toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1');
     syncTempLabel();
+    selectProvider(providerId, { applyPreset: false });
+
+    // Restore actual values after selectProvider (which may adjust hints/placeholders)
+    dom.settingBaseUrl.value = state.settings.baseUrl || getProviderById(providerId).baseUrl || '';
+    dom.settingModel.value = state.settings.model || getProviderById(providerId).defaultModel || '';
+    dom.settingApiKey.value = state.settings.apiKey || '';
+
     dom.settingsModal.classList.add('open');
   }
 
@@ -650,26 +941,26 @@
   }
 
   function syncTempLabel() {
-    const v = parseFloat(dom.settingTemp.value);
-    dom.tempValue.textContent = Number.isFinite(v) ? v.toFixed(2).replace(/\.?0+$/, (m) => m.length > 2 ? m : '.0') : '0.7';
-    // simpler: show one decimal when clean
     const n = Number(dom.settingTemp.value);
     dom.tempValue.textContent = (Math.round(n * 100) / 100).toString();
   }
 
   function saveSettingsFromForm() {
+    const providerId = dom.settingProvider.value || 'custom';
+    const provider = getProviderById(providerId);
     const baseUrl = dom.settingBaseUrl.value.trim().replace(/\/+$/, '');
     const apiKey = dom.settingApiKey.value.trim();
-    const model = dom.settingModel.value.trim() || DEFAULT_SETTINGS.model;
-    const temperature = Math.min(2, Math.max(0, parseFloat(dom.settingTemp.value) || 0));
+    const model = dom.settingModel.value.trim() || provider.defaultModel || DEFAULT_SETTINGS.model;
+    const temperature = Math.min(2, Math.max(0, parseFloat(dom.settingTemp.value)));
     const systemPrompt = dom.settingSystem.value.trim() || DEFAULT_SETTINGS.systemPrompt;
 
     state.settings = {
       ...state.settings,
-      baseUrl: baseUrl || DEFAULT_SETTINGS.baseUrl,
+      provider: provider.id,
+      baseUrl: baseUrl || provider.baseUrl || '',
       apiKey,
       model,
-      temperature,
+      temperature: Number.isFinite(temperature) ? temperature : DEFAULT_SETTINGS.temperature,
       systemPrompt
     };
 
@@ -684,12 +975,17 @@
     state.settings = { ...DEFAULT_SETTINGS };
     saveStore();
     applySettingsToUI();
-    openSettings(); // refresh form
+    openSettings();
     showToast('Настройки сброшены');
   }
 
   function applySettingsToUI() {
-    dom.modelPillText.textContent = state.settings.model || DEFAULT_SETTINGS.model;
+    const s = state.settings;
+    const provider = getProviderById(s.provider || detectProviderFromSettings(s));
+    const model = s.model || provider.defaultModel || 'модель не выбрана';
+    dom.modelPillText.textContent = model;
+    dom.modelPillDot.classList.toggle('ready', isConfigured());
+    updateWelcomeNote();
   }
 
   // --------------------------------------------------
@@ -700,8 +996,8 @@
 
     const systemPrompt = (state.settings.systemPrompt || '').trim();
     const modeNote = state.mode === 'plan'
-      ? 'Режим: PLAN. Сначала анализируй задачу, задавай уточняющие вопросы, предлагай план и компромиссы. Не пиши большие блоки кода без запроса — сначала план.'
-      : 'Режим: BUILD. Помогай реализовывать решения: пиши код, предлагай конкретные правки и рабочие примеры.';
+      ? 'Режим: PLAN. Сначала анализируй, уточняй детали, предлагай план. Не вноси большие изменения в код без запроса — сначала план.'
+      : 'Режим: BUILD. Давай конкретные решения, рабочий код и понятные шаги.';
 
     const finalSystem = [systemPrompt, modeNote].filter(Boolean).join('\n\n');
     if (finalSystem) {
@@ -710,7 +1006,6 @@
 
     for (const m of chat.messages) {
       if (m.role !== 'user' && m.role !== 'assistant') continue;
-      // Skip empty pending assistant placeholder
       if (m.role === 'assistant' && m.pending && !m.content) continue;
       msgs.push({ role: m.role, content: m.content || '' });
     }
@@ -720,7 +1015,7 @@
 
   async function sendCurrentMessage() {
     if (state.isGenerating) {
-      // Soft stop: finalize immediately for UX
+      // Soft stop
       state.abortRequested = true;
       const chat = getActiveChat();
       const msg = state._streamingMsg;
@@ -750,7 +1045,6 @@
 
     const chat = ensureActiveChat();
 
-    // Add user message
     const userMsg = {
       id: uid(),
       role: 'user',
@@ -761,12 +1055,10 @@
     chat.updatedAt = nowISO();
     updateChatTitleFromFirstMessage(chat);
 
-    // Clear input
     dom.promptInput.value = '';
     updateCharCount();
     autoResizeTextarea();
 
-    // Add assistant placeholder
     const assistantMsg = {
       id: uid(),
       role: 'assistant',
@@ -783,20 +1075,16 @@
     renderActiveChat();
     scrollMessagesToBottom(true);
 
-    // If no API key/base URL configured, show a friendly local message
-    const hasApiKey = Boolean((state.settings.apiKey || '').trim());
-    const baseUrl = (state.settings.baseUrl || '').trim();
+    const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
+    const hasBaseUrl = Boolean(String(state.settings.baseUrl || '').trim() || provider.baseUrl);
+    const needsKey = !(provider.id === 'ollama' || provider.id === 'lmstudio');
+    const hasApiKey = Boolean(String(state.settings.apiKey || '').trim());
 
-    if (!baseUrl || !hasApiKey) {
+    if (!hasBaseUrl || (needsKey && !hasApiKey)) {
       assistantMsg.pending = false;
       assistantMsg.content =
-        "Я готова помогать, но API ещё не подключён. 💡\n\n" +
-        "Открой **Настройки** (шестерёнка сверху или кнопка слева) и укажи:\n" +
-        "1. **API Base URL** — например `https://api.openai.com/v1`\n" +
-        "2. **API Key** — твой ключ\n" +
-        "3. **Модель** — например `gpt-4o-mini`\n\n" +
-        "После этого я смогу отвечать по-настоящему.\n\n" +
-        "Если хочешь локально и бесплатно — можно использовать Ollama (`http://localhost:11434/v1`).";
+        "API ещё не подключён.\n\n" +
+        "Открой **Настройки** и выбери провайдера (OpenAI, OpenRouter, Anthropic, Gemini, DeepSeek, Groq, Mistral, xAI, Ollama и др.), затем укажи ключ и модель.";
       chat.updatedAt = nowISO();
       saveStore();
       renderActiveChat();
@@ -804,7 +1092,6 @@
       return;
     }
 
-    // Real API call
     state.isGenerating = true;
     state.abortRequested = false;
     state.activeRequestId = null;
@@ -813,18 +1100,17 @@
     syncGeneratingUI();
 
     const payload = {
-      baseUrl: state.settings.baseUrl,
+      provider: provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
+      baseUrl: state.settings.baseUrl || provider.baseUrl,
       apiKey: state.settings.apiKey,
       body: {
-        model: state.settings.model || DEFAULT_SETTINGS.model,
+        model: state.settings.model || provider.defaultModel,
         messages: buildMessagesForAPI(chat),
         temperature: Number.isFinite(Number(state.settings.temperature)) ? Number(state.settings.temperature) : 0.7,
         stream: true
       }
     };
 
-    // We listen for chunks and match to the "current" assistant message.
-    // The main process also sends requestId, but we only do one request at a time.
     let receivedAny = false;
 
     const onChunk = (data) => {
@@ -832,22 +1118,15 @@
       if (state.abortRequested) return;
       if (state._streamingMsg !== assistantMsg) return;
       if (!data) return;
-
-      // If we know the requestId, filter; otherwise accept first
       if (state.activeRequestId && data.requestId && data.requestId !== state.activeRequestId) return;
       if (!state.activeRequestId && data.requestId) state.activeRequestId = data.requestId;
-
       if (data.done) return;
-
       const delta = typeof data.delta === 'string' ? data.delta : '';
       if (!delta) return;
-
       receivedAny = true;
       assistantMsg.content += delta;
       assistantMsg.pending = false;
       chat.updatedAt = nowISO();
-
-      // Update DOM incrementally
       const shouldStick = isNearBottom(dom.messages);
       updateMessageElement(assistantMsg.id, assistantMsg.content, { pending: false, error: false });
       if (shouldStick) scrollMessagesToBottom(false);
@@ -866,7 +1145,6 @@
       setStatus('Думаю...');
       const result = await window.femboy.chat.request(payload);
 
-      // If aborted by user, keep what we have
       if (state.abortRequested) {
         assistantMsg.pending = false;
         if (!assistantMsg.content) {
@@ -876,7 +1154,6 @@
         }
       } else {
         assistantMsg.pending = false;
-        // Some providers may not stream deltas; use final text if we got nothing
         if (!receivedAny && result && typeof result.text === 'string' && result.text.trim()) {
           assistantMsg.content = result.text;
         }
@@ -890,13 +1167,11 @@
       assistantMsg.error = true;
       const msg = (err && err.message) ? err.message : String(err);
       assistantMsg.content =
-        `**Ошибка запроса к API**\n\n` +
-        `\`${msg}\`\n\n` +
-        `Проверь:\n- правильность **API Base URL**\n- валидность **API ключа**\n- название **модели**\n- доступ к интернету / провайдеру`;
+        `**Ошибка API**\n\n\`${msg}\`\n\n` +
+        `Проверь провайдера, ключ, модель и Base URL.`;
       console.error('Chat request failed:', err);
     } finally {
       if (typeof unsubscribe === 'function') unsubscribe();
-      // If user already stopped manually, don't overwrite the finalized state.
       if (state._streamingMsg !== assistantMsg) {
         return;
       }
@@ -922,10 +1197,8 @@
     dom.btnSend.classList.toggle('stop-mode', generating);
     dom.btnSend.title = generating ? 'Остановить' : 'Отправить';
     dom.promptInput.disabled = generating;
-    setStatus(generating ? 'Генерирую ответ...' : 'Готово');
+    setStatus(generating ? 'Генерирую...' : 'Готово');
   }
-
-  // --------------------------------------------------
   // BACKGROUNDS
   // --------------------------------------------------
   function filePathToFileUrl(filePath) {
@@ -1098,20 +1371,11 @@
     dom.modeBuild.classList.toggle('active', state.mode === 'build');
     dom.modePlan.classList.toggle('active', state.mode === 'plan');
 
-    if (state.mode === 'plan') {
-      dom.composerModeText.textContent = 'Plan mode — думаю и планирую, без лишней спешки';
-      dom.composerModeHint.classList.add('plan');
-    } else {
-      dom.composerModeText.textContent = 'Build mode — помогу писать и менять код';
-      dom.composerModeHint.classList.remove('plan');
-    }
+    dom.composerModeText.textContent = state.mode === 'plan' ? 'Plan' : 'Build';
 
-    // Update subtitle for active chat
     const chat = getActiveChat();
     if (chat) {
-      dom.chatSubtitle.textContent = state.mode === 'plan'
-        ? 'Plan mode — думаю и планирую, без лишней спешки'
-        : 'Build mode — помогу писать и менять код';
+      dom.chatSubtitle.textContent = state.mode === 'plan' ? 'Plan mode' : 'Build mode';
     }
 
     saveStore();
@@ -1242,8 +1506,9 @@
 
     // Settings
     dom.btnOpenSettings.addEventListener('click', openSettings);
-    dom.btnTopSettings.addEventListener('click', openSettings);
-    dom.welcomeOpenSettings.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
+    if (dom.modelPill) dom.modelPill.addEventListener('click', openSettings);
+    if (dom.welcomeOpenSettings) dom.welcomeOpenSettings.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
+    if (dom.welcomeOpenSettingsLink) dom.welcomeOpenSettingsLink.addEventListener('click', (e) => { e.preventDefault(); openSettings(); });
     dom.btnCloseSettings.addEventListener('click', closeSettings);
     dom.btnCancelSettings.addEventListener('click', closeSettings);
     dom.btnSaveSettings.addEventListener('click', saveSettingsFromForm);
@@ -1270,6 +1535,11 @@
     // Temp slider
     dom.settingTemp.addEventListener('input', syncTempLabel);
 
+    // Provider select
+    dom.settingProvider.addEventListener('change', () => {
+      selectProvider(dom.settingProvider.value, { applyPreset: true });
+    });
+
     // Toggle API key visibility
     dom.btnToggleKey.addEventListener('click', () => {
       const isPass = dom.settingApiKey.type === 'password';
@@ -1291,6 +1561,13 @@
     // Mode toggle
     dom.modeBuild.addEventListener('click', () => setMode('build'));
     dom.modePlan.addEventListener('click', () => setMode('plan'));
+    if (dom.composerModeText) {
+      dom.composerModeText.style.cursor = 'pointer';
+      dom.composerModeText.title = 'Переключить режим';
+      dom.composerModeText.addEventListener('click', () => {
+        setMode(state.mode === 'build' ? 'plan' : 'build');
+      });
+    }
 
     // Background
     dom.btnCycleBg.addEventListener('click', cycleBackground);
