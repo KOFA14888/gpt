@@ -25,8 +25,8 @@
       <div class="splash-bar" aria-hidden="true"><span class="splash-bar-fill"></span></div>
     </div>
   </div>
-  <!-- Background layers -->
-  <div class="bg-root" aria-hidden="true">
+  <!-- Background layers (disabled; kept for JS safety) -->
+  <div class="bg-root" aria-hidden="true" style="display:none">
     <div class="bg-image" id="bgImageA"></div>
     <div class="bg-image bg-image-b" id="bgImageB"></div>
     <div class="bg-vignette"></div>
@@ -36,13 +36,10 @@
   <div class="app" id="app">
     <!-- Titlebar -->
     <header class="titlebar">
-      <div class="titlebar-drag">
+      <div class="titlebar-left" aria-hidden="true"></div>
+      <div class="titlebar-center">
         <div class="titlebar-brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path d="M12 2.8l2.1 5.9 5.9 2.1-5.9 2.1-2.1 5.9-2.1-5.9L4 10.8l5.9-2.1L12 2.8Z" fill="currentColor"/>
-            </svg>
-          </span>
+          <img class="brand-icon" src="../assets/icon.png" alt="" aria-hidden="true" />
           <span class="brand-name">Femboy Code</span>
         </div>
       </div>
@@ -127,18 +124,11 @@
             </svg>
             <span>Настройки</span>
           </button>
-          <button class="side-action" id="btnCycleBg" title="Сменить фон">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M4 16l4.5-4.5a1 1 0 0 1 1.4 0L14 15.6l1.9-1.9a1 1 0 0 1 1.4 0L20 16.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              <path d="M5 19h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2Z" stroke="currentColor" stroke-width="1.5"/>
-              <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/>
-            </svg>
-            <span>Сменить фон</span>
-          </button>
+          <!-- Фон убран по дизайну: бойкиссеры теперь по бокам чата -->
 
           <div class="sidebar-footnote">
             <span class="footnote-dot"></span>
-            <span>v1.3.8</span>
+            <span>v1.3.9</span>
           </div>
         </div>
       </aside>
@@ -165,77 +155,93 @@
           </div>
         </div>
 
-        <div class="messages" id="messages">
-          <div class="welcome" id="welcomeScreen">
-            <div class="welcome-card">
-              <div class="welcome-eyebrow">femboy code</div>
-              <h1 class="welcome-title">Меньше шума.<br><span class="welcome-title-soft">Больше кода.</span></h1>
-              <p class="welcome-lead">
-                Минималистичный десктоп-чат для кода и идей. Подключи провайдера — и работай.
-              </p>
-              <div class="welcome-actions">
-                <button class="pill-action" data-prompt="Привет! Кратко расскажи, что ты умеешь.">
-                  <span>Что ты умеешь?</span>
-                </button>
-                <button class="pill-action" data-prompt="Помоги написать код. Сначала задай уточняющие вопросы.">
-                  <span>Написать код</span>
-                </button>
-                <button class="pill-action" data-prompt="Объясни этот код и предложи улучшения: ">
-                  <span>Разобрать код</span>
-                </button>
-                <button class="pill-action" id="welcomeOpenSettings" type="button">
-                  <span>Открыть настройки</span>
-                </button>
-              </div>
-              <div class="welcome-note" id="welcomeNote">
-                Провайдер не настроен. Открой <button class="inline-link" id="welcomeOpenSettingsLink" type="button">Настройки</button> и выбери API.
-              </div>
+        <div class="chat-stage">
+          <aside class="chat-side chat-side-left" aria-hidden="true">
+            <div class="chat-side-image-wrap">
+              <img class="chat-side-image" src="../assets/backgrounds/bg-4.png" alt="" />
             </div>
-          </div>
+          </aside>
 
-          <div class="message-list" id="messageList"></div>
-        </div>
-
-        <div class="composer-wrap">
-          <div class="composer">
-            <div class="attachments-row" id="attachmentsRow"></div>
-            <div class="composer-input-area">
-              <div class="composer-input-shell" id="composerInputShell">
-                <textarea id="promptInput" class="composer-input" rows="1" placeholder="Спроси что-нибудь..." spellcheck="false"></textarea>
-                <canvas class="caret-trail-canvas" id="caretTrailCanvas" aria-hidden="true"></canvas>
-              </div>
-            </div>
-            <div class="composer-toolbar">
-              <div class="composer-toolbar-left">
-                <div class="composer-model-wrap">
-                  <button type="button" class="composer-model-btn" id="btnComposerModel" title="Выбрать модель">
-                    <span class="composer-model-label" id="composerModelLabel">Модель</span>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                  </button>
-                  <div class="composer-model-menu hidden" id="composerModelMenu" role="listbox" aria-label="Модели"></div>
+          <div class="chat-center">
+            <div class="messages" id="messages">
+              <div class="welcome" id="welcomeScreen">
+                <div class="welcome-card">
+                  <div class="welcome-eyebrow">femboy code</div>
+                  <h1 class="welcome-title">Меньше шума.<br><span class="welcome-title-soft">Больше кода.</span></h1>
+                  <p class="welcome-lead">
+                    Минималистичный десктоп-чат для кода и идей. Подключи провайдера — и работай.
+                  </p>
+                  <div class="welcome-actions">
+                    <button class="pill-action" data-prompt="Привет! Кратко расскажи, что ты умеешь.">
+                      <span>Что ты умеешь?</span>
+                    </button>
+                    <button class="pill-action" data-prompt="Помоги написать код. Сначала задай уточняющие вопросы.">
+                      <span>Написать код</span>
+                    </button>
+                    <button class="pill-action" data-prompt="Объясни этот код и предложи улучшения: ">
+                      <span>Разобрать код</span>
+                    </button>
+                    <button class="pill-action" id="welcomeOpenSettings" type="button">
+                      <span>Открыть настройки</span>
+                    </button>
+                  </div>
+                  <div class="welcome-note" id="welcomeNote">
+                    Провайдер не настроен. Открой <button class="inline-link" id="welcomeOpenSettingsLink" type="button">Настройки</button> и выбери API.
+                  </div>
                 </div>
-                <span class="composer-status" id="statusText">Готово</span>
               </div>
-              <div class="composer-toolbar-right">
-                <button class="attach-btn" id="btnAttach" title="Прикрепить файл" aria-label="Прикрепить файл" type="button">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                  </svg>
-                </button>
-                <input type="file" id="fileInput" multiple accept="image/*,.txt,.md,.json,.js,.ts,.tsx,.jsx,.py,.html,.css,.csv,.xml,.yml,.yaml,.toml,.ini,.log,.diff,.patch" style="display:none" />
-                <button class="send-btn" id="btnSend" title="Отправить" aria-label="Отправить">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true" id="sendIcon">
-                    <path d="M12 19V5M7 10l5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true" id="stopIcon" style="display:none">
-                    <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>
-                  </svg>
-                </button>
+
+              <div class="message-list" id="messageList"></div>
+            </div>
+
+            <div class="composer-wrap">
+              <div class="composer">
+                <div class="attachments-row" id="attachmentsRow"></div>
+                <div class="composer-input-area">
+                  <div class="composer-input-shell" id="composerInputShell">
+                    <textarea id="promptInput" class="composer-input" rows="1" placeholder="Спроси что-нибудь..." spellcheck="false"></textarea>
+                    <canvas class="caret-trail-canvas" id="caretTrailCanvas" aria-hidden="true"></canvas>
+                  </div>
+                </div>
+                <div class="composer-toolbar">
+                  <div class="composer-toolbar-left">
+                    <div class="composer-model-wrap">
+                      <button type="button" class="composer-model-btn" id="btnComposerModel" title="Выбрать модель">
+                        <span class="composer-model-label" id="composerModelLabel">Модель</span>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </button>
+                      <div class="composer-model-menu hidden" id="composerModelMenu" role="listbox" aria-label="Модели"></div>
+                    </div>
+                    <span class="composer-status" id="statusText">Готово</span>
+                  </div>
+                  <div class="composer-toolbar-right">
+                    <button class="attach-btn" id="btnAttach" title="Прикрепить файл" aria-label="Прикрепить файл" type="button">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                      </svg>
+                    </button>
+                    <input type="file" id="fileInput" multiple accept="image/*,.txt,.md,.json,.js,.ts,.tsx,.jsx,.py,.html,.css,.csv,.xml,.yml,.yaml,.toml,.ini,.log,.diff,.patch" style="display:none" />
+                    <button class="send-btn" id="btnSend" title="Отправить" aria-label="Отправить">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true" id="sendIcon">
+                        <path d="M12 19V5M7 10l5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true" id="stopIcon" style="display:none">
+                        <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
+
+          <aside class="chat-side chat-side-right" aria-hidden="true">
+            <div class="chat-side-image-wrap">
+              <img class="chat-side-image" src="../assets/backgrounds/bg-2.jpg" alt="" />
+            </div>
+          </aside>
         </div>
       </main>
     </div>
@@ -316,10 +322,17 @@
           </label>
         </div>
 
-        <label class="field field-full">
-          <span class="field-label">Системный промпт</span>
-          <textarea class="field-input field-textarea" id="settingSystem" rows="4" placeholder="Ты — полезный помощник..."></textarea>
-        </label>
+        <div class="field field-full">
+          <details class="settings-collapse">
+            <summary class="settings-collapse-summary">
+              <span class="tool-event-chevron" aria-hidden="true"></span>
+              <span>Системный промпт</span>
+            </summary>
+            <div class="settings-collapse-body">
+              <textarea class="field-input field-textarea" id="settingSystem" rows="4" placeholder="Ты — полезный помощник..."></textarea>
+            </div>
+          </details>
+        </div>
 
         <div class="field field-full">
           <div class="field-label-row">

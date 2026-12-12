@@ -33,9 +33,10 @@ function createWindow() {
     minWidth: 920,
     minHeight: 600,
     frame: false,
-    transparent: false,
+    transparent: true,
     roundedCorners: true,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: '#00000000',
+    hasShadow: true,
     titleBarStyle: 'hidden',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     webPreferences: {
@@ -48,6 +49,8 @@ function createWindow() {
   });
 
   win.once('ready-to-show', () => win.show());
+  win.on('maximize', () => win.webContents.send('window:maximized-change', true));
+  win.on('unmaximize', () => win.webContents.send('window:maximized-change', false));
   win.loadFile(path.join(__dirname, 'index.html'));
 
   win.webContents.setWindowOpenHandler(({ url }) => {

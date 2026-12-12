@@ -322,10 +322,7 @@
     modelByProvider: {},
     apiKeyByProvider: {},
     systemPrompt:
-`Ты — Femboy Code, минималистичный и полезный AI-ассистент для программирования.
-Отвечай ясно, по делу и дружелюбно. Давай рабочие решения, примеры кода и объяснения.
-Если задача неоднозначная — сначала уточни детали.
-Форматируй ответы Markdown.`
+`Ты Femboy Code — AI-ассистент для кода. Отвечай ясно, по делу, дружелюбно. Если задача неясна — уточни. Используй Markdown.`
   };
 
   // --------------------------------------------------
@@ -1027,12 +1024,39 @@
     return `
       <details class="reasoning-block"${openAttr}>
         <summary class="reasoning-summary">
-          <span class="reasoning-summary-icon">◇</span>
+          <span class="reasoning-summary-icon" aria-hidden="true"></span>
           <span>${isStreaming ? 'Размышление...' : 'Размышление'}</span>
         </summary>
         <div class="reasoning-content">${escapeHtml(text).replace(/\n/g, '<br />')}</div>
       </details>
     `;
+  }
+
+  function pushTimelineText(msg, text) {
+    const t = String(text || '');
+    if (!t) return;
+    if (!Array.isArray(msg.timeline)) msg.timeline = [];
+    const last = msg.timeline[msg.timeline.length - 1];
+    if (last && last.type === 'text') last.text = (last.text || '') + t;
+    else msg.timeline.push({ type: 'text', text: t });
+  }
+  function pushTimelineTool(msg, toolEventId) {
+    if (!toolEventId) return;
+    if (!Array.isArray(msg.timeline)) msg.timeline = [];
+    msg.timeline.push({ type: 'tool', toolId: toolEventId });
+  }
+  function pushTimelineQuestions(msg, questionsId) {
+    if (!questionsId) return;
+    if (!Array.isArray(msg.timeline)) msg.timeline = [];
+    msg.timeline.push({ type: 'questions', questionsId });
+  }
+  function syncContentFromTimeline(msg) {
+    if (!Array.isArray(msg.timeline)) return;
+    const text = msg.timeline
+      .filter(s => s && s.type === 'text' && typeof s.text === 'string')
+      .map(s => s.text)
+      .join('');
+    if (text.trim()) msg.content = text;
   }
 
   function renderToolEvents(events) {
@@ -1048,7 +1072,7 @@
       return `
         <details class="tool-event tool-event-${escapeHtml(status)}"${idAttr}${openAttr}>
           <summary class="tool-event-summary">
-            <span class="tool-event-dot" aria-hidden="true"></span>
+            <span class="tool-event-chevron" aria-hidden="true"></span>
             <span class="tool-event-label">${label}</span>
             <span class="tool-event-status">${statusText}</span>
           </summary>
@@ -1057,6 +1081,88 @@
       `;
     }).join('');
     return `<div class="tool-events">${items}</div>`;
+  }
+
+  function renderQuestionBlock(q) {
+    if (!q) return '';
+    const questions = Array.isArray(q.questions) ? q.questions : [];
+    const answered = !!q.answered;
+    const title = escapeHtml(q.title || 'Вопросы');
+    const body = questions.map((item, qi) => {
+      const qid = String(item.id || ('q' + (qi + 1)));
+      const qText = escapeHtml(item.question || item.text || 'Вопрос');
+      const opts = Array.isArray(item.options) ? item.options : [];
+      const rec = item.recommended != null ? String(item.recommended) : '';
+      const optionsHtml = opts.map((opt, oi) => {
+        const oid = String(opt.id || ('o' + (oi + 1)));
+        const label = escapeHtml(opt.label || opt.text || String(opt));
+        const isRec = rec && (rec === oid || rec === String(oi) || rec === opt.label || rec === opt.text);
+        const selected = answered && q.answers && q.answers[qid] === (opt.label || opt.text || oid);
+        const cls = `question-option${isRec ? ' recommended' : ''}${selected ? ' selected' : ''}`;
+        const recBadge = isRec ? '<span class="question-rec">Рекомендую</span>' : '';
+        const disabled = answered ? ' disabled' : '';
+        return `<button type="button" class="${cls}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(opt.label || opt.text || String(opt))}"${disabled}>${label}${recBadge}</button>`;
+      }).join('');
+      const custom = !answered ? `
+        <div class="question-custom">
+          <input type="text" class="question-custom-input" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" placeholder="Свой ответ..." />
+        </div>` : '';
+      const answerLine = answered && q.answers && q.answers[qid]
+        ? `<div class="question-answered">Ответ: ${escapeHtml(String(q.answers[qid]))}</div>`
+        : '';
+      return `
+        <div class="question-item">
+          <div class="question-text">${qText}</div>
+          <div class="question-options">${optionsHtml || '<div class="question-empty">Нет вариантов</div>'}</div>
+          ${custom}
+          ${answerLine}
+        </div>`;
+    }).join('');
+
+    const submit = !answered ? `<div class="question-actions"><button type="button" class="question-submit" data-question-submit="${escapeHtml(q.id)}">Ответить</button></div>` : '';
+    return `
+      <div class="question-block${answered ? ' answered' : ''}" data-question-block="${escapeHtml(q.id)}">
+        <div class="question-title">${title}</div>
+        ${body}
+        ${submit}
+      </div>`;
+  }
+
+  function renderTimeline(msg, { isStreaming = false } = {}) {
+    const timeline = Array.isArray(msg?.timeline) ? msg.timeline : null;
+    if (!timeline || timeline.length === 0) return null;
+    const toolEvents = Array.isArray(msg.toolEvents) ? msg.toolEvents : [];
+    const toolById = new Map(toolEvents.map(ev => [ev.id, ev]));
+    let html = '';
+    let lastTextIndex = -1;
+    for (let i = 0; i < timeline.length; i++) if (timeline[i]?.type === 'text') lastTextIndex = i;
+
+    for (let i = 0; i < timeline.length; i++) {
+      const seg = timeline[i];
+      if (!seg) continue;
+      if (seg.type === 'text') {
+        const raw = String(seg.text || '');
+        const { visible } = extractThinkTags(raw);
+        const isLastText = (i === lastTextIndex);
+        const cursor = (isStreaming && isLastText && String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
+        if (visible && visible.trim()) {
+          html += `<div class="markdown-body">${renderMarkdown(visible)}${cursor}</div>`;
+        } else if (isStreaming && isLastText) {
+          // may be only thinking or waiting
+        }
+      } else if (seg.type === 'tool') {
+        const ev = toolById.get(seg.toolId);
+        if (ev) html += renderToolEvents([ev]);
+      } else if (seg.type === 'questions') {
+        const q = (Array.isArray(msg.questions) ? msg.questions : []).find(x => x.id === seg.questionsId);
+        if (q) html += renderQuestionBlock(q);
+      }
+    }
+
+    if (isStreaming && !html.trim()) {
+      html = `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>`;
+    }
+    return html;
   }
 
   function createMessageElement(msg) {
@@ -1084,7 +1190,8 @@
     const bubble = document.createElement('div');
     bubble.className = 'message-bubble';
 
-    if (msg.pending && !msg.content && !msg.reasoning) {
+    const hasTimeline = Array.isArray(msg.timeline) && msg.timeline.length > 0;
+    if (msg.pending && !msg.content && !msg.reasoning && !hasTimeline && !(Array.isArray(msg.toolEvents) && msg.toolEvents.length)) {
       bubble.innerHTML = `
         <div class="typing-indicator" data-fun="1" aria-label="Печатает">
           <div class="typing-phrase">думаю...</div>
@@ -1120,12 +1227,17 @@
       }
       const isStreaming = !!msg.pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === msg.id);
       const reasoningHtml = renderReasoningBlock(reasoning, !!isStreaming && !!reasoning);
-      const toolEventsHtml = renderToolEvents(msg.toolEvents);
-      const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
-      const contentHtml = visible
-        ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-        : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
-      bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
+      const timelineHtml = renderTimeline(msg, { isStreaming });
+      if (timelineHtml !== null) {
+        bubble.innerHTML = `${reasoningHtml}${timelineHtml}`;
+      } else {
+        const toolEventsHtml = renderToolEvents(msg.toolEvents);
+        const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
+        const contentHtml = visible
+          ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
+          : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+        bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
+      }
     }
 
     body.appendChild(meta);
@@ -1157,9 +1269,16 @@
       visible = extracted.visible;
     }
 
-    const isStreaming = !!pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === messageId);
+    const msg = (state._streamingMsg && state._streamingMsg.id === messageId)
+      ? state._streamingMsg
+      : (getActiveChat()?.messages?.find(m => m.id === messageId) || null);
 
-    if (isStreaming && !visible && !reason) {
+    const isStreaming = !!pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === messageId);
+    const hasTimeline = Array.isArray(msg?.timeline) && msg.timeline.length > 0;
+    const hasToolEvents = Array.isArray(msg?.toolEvents) && msg.toolEvents.length > 0;
+    const hasQuestions = Array.isArray(msg?.questions) && msg.questions.length > 0;
+
+    if (isStreaming && !visible && !reason && !hasTimeline && !hasToolEvents && !hasQuestions) {
       bubble.innerHTML = `
         <div class="typing-indicator" data-fun="1" aria-label="Печатает">
           <div class="typing-phrase">думаю...</div>
@@ -1176,16 +1295,20 @@
       if (id) toolOpenState[id] = el.open;
     });
 
-    const msg = (state._streamingMsg && state._streamingMsg.id === messageId) ? state._streamingMsg : (getActiveChat()?.messages?.find(m => m.id === messageId) || null);
-    const toolEventsHtml = renderToolEvents(msg?.toolEvents);
-
     const reasoningHtml = renderReasoningBlock(reason, !!isStreaming && !!reason);
-    const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
-    const contentHtml = visible
-      ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
-      : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+    const timelineHtml = msg ? renderTimeline(msg, { isStreaming }) : null;
 
-    bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
+    if (timelineHtml !== null) {
+      bubble.innerHTML = `${reasoningHtml}${timelineHtml}`;
+    } else {
+      const toolEventsHtml = renderToolEvents(msg?.toolEvents);
+      const cursor = (isStreaming && !!String(visible).trim()) ? '<span class="stream-cursor" aria-hidden="true"></span>' : '';
+      const contentHtml = visible
+        ? `<div class="markdown-body streaming-content">${renderMarkdown(visible)}${cursor}</div>`
+        : ((isStreaming && !toolEventsHtml) ? `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-phrase">думаю...</div></div>` : '');
+      bubble.innerHTML = `${reasoningHtml}${toolEventsHtml}${contentHtml}`;
+    }
+
     const newReasoning = bubble.querySelector('.reasoning-block');
     if (newReasoning && reasoningWasOpen !== null) newReasoning.open = reasoningWasOpen;
     bubble.querySelectorAll('.tool-event').forEach((el) => {
@@ -1546,6 +1669,9 @@
     dom.settingBaseUrl.value = state.settings.baseUrl || getProviderById(providerId).baseUrl || '';
     dom.settingModel.value = state.settings.model || getProviderById(providerId).defaultModel || '';
     dom.settingApiKey.value = providerKey;
+    if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
+    syncUiScaleLabel();
+    applyUiScale(state.settings.uiScale ?? 1);
     syncModelSelectToInput();
     if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
 
@@ -1591,7 +1717,7 @@
     const model = dom.settingModel.value.trim() || provider.defaultModel || DEFAULT_SETTINGS.model;
     const temperature = Math.min(2, Math.max(0, parseFloat(dom.settingTemp.value)));
     const systemPrompt = dom.settingSystem.value.trim() || DEFAULT_SETTINGS.systemPrompt;
-    const uiScale = Math.min(1.3, Math.max(0.8, parseFloat(dom.settingUiScale?.value || '1') || 1));
+    const uiScale = Math.min(1.3, Math.max(0.8, parseFloat(dom.settingUiScale?.value || String(state.settings.uiScale ?? 1)) || (state.settings.uiScale ?? 1)));
 
     const apiKeyByProvider = { ...(state.settings.apiKeyByProvider || {}) };
     apiKeyByProvider[provider.id] = apiKey;
@@ -2086,9 +2212,9 @@
     const p = getActiveProject();
     if (!p) return '';
     const lines = [];
-    lines.push(`Текущий проект: ${p.name || 'Без названия'}`);
-    if (p.path) lines.push(`Путь: ${p.path}`);
-    if (p.notes) lines.push(`Заметки проекта: ${p.notes}`);
+    lines.push(`Project: ${p.name || 'Untitled'}`);
+    if (p.path) lines.push(`Path: ${p.path}`);
+    if (p.notes) lines.push(`Notes: ${p.notes}`);
     return lines.join('\n');
   }
 
@@ -2097,11 +2223,11 @@
 
     const systemPrompt = (state.settings.systemPrompt || '').trim();
     const modeNote = state.mode === 'plan'
-      ? 'Режим: PLAN. Сначала анализируй, уточняй детали, предлагай план. Не вноси большие изменения в код без запроса — сначала план.'
-      : 'Режим: BUILD. Давай конкретные решения, рабочий код и понятные шаги.';
+      ? 'Mode: PLAN. Analyze first, ask clarifications, propose plan before big code changes.'
+      : 'Mode: BUILD. Give concrete fixes/code/steps.';
     const projectCtx = buildProjectContext();
 
-    const finalSystem = [systemPrompt, modeNote, projectCtx].filter(Boolean).join('\n\n');
+    const finalSystem = [systemPrompt, modeNote, projectCtx].filter(Boolean).join('\n');
     if (finalSystem) {
       msgs.push({ role: 'system', content: finalSystem });
     }
@@ -2133,99 +2259,75 @@
 
   function buildProjectTools() {
     return [
-      {
-        type: 'function',
-        function: {
-          name: 'list_dir',
-          description: 'List files and folders inside the active project directory.',
-          parameters: {
-            type: 'object',
-            properties: {
-              path: { type: 'string', description: 'Relative path inside the project. Default "."' },
-              depth: { type: 'integer', description: 'Depth 1-4. Default 1.' }
-            }
-          }
-        }
-      },
-      {
-        type: 'function',
-        function: {
-          name: 'read_file',
-          description: 'Read a UTF-8 text file from the active project directory.',
-          parameters: {
-            type: 'object',
-            properties: {
-              path: { type: 'string', description: 'Relative file path inside the project.' },
-              maxBytes: { type: 'integer', description: 'Max bytes to read. Default 200000.' }
-            },
-            required: ['path']
-          }
-        }
-      },
-      {
-        type: 'function',
-        function: {
-          name: 'write_file',
-          description: 'Create or overwrite a UTF-8 text file in the active project directory.',
-          parameters: {
-            type: 'object',
-            properties: {
-              path: { type: 'string', description: 'Relative file path inside the project.' },
-              content: { type: 'string', description: 'Full file content to write.' }
-            },
-            required: ['path', 'content']
-          }
-        }
-      },
-      {
-        type: 'function',
-        function: {
-          name: 'edit_file',
-          description: 'Replace text in an existing file in the active project directory.',
-          parameters: {
-            type: 'object',
-            properties: {
-              path: { type: 'string', description: 'Relative file path inside the project.' },
-              oldText: { type: 'string', description: 'Exact text to find.' },
-              newText: { type: 'string', description: 'Replacement text.' },
-              replaceAll: { type: 'boolean', description: 'Replace all occurrences. Default false.' }
-            },
-            required: ['path', 'oldText', 'newText']
-          }
-        }
-      },
-      {
-        type: 'function',
-        function: {
-          name: 'search_in_files',
-          description: 'Search for a text query in project files.',
-          parameters: {
-            type: 'object',
-            properties: {
-              query: { type: 'string', description: 'Text to search for.' },
-              path: { type: 'string', description: 'Relative directory/file path to search in. Default "."' },
-              maxResults: { type: 'integer', description: 'Max results. Default 40.' }
-            },
-            required: ['query']
-          }
-        }
-      },
-      {
-        type: 'function',
-        function: {
-          name: 'run_command',
-          description: 'Run a shell command in the active project directory. Use for builds, tests, git, etc.',
-          parameters: {
-            type: 'object',
-            properties: {
-              command: { type: 'string', description: 'Shell command to run.' },
-              cwd: { type: 'string', description: 'Relative working directory inside project. Default "."' },
-              timeoutMs: { type: 'integer', description: 'Timeout in ms. Default 30000.' }
-            },
-            required: ['command']
-          }
-        }
-      }
+      { type: 'function', function: {
+        name: 'list_dir',
+        description: 'List project files/dirs.',
+        parameters: { type: 'object', properties: {
+          path: { type: 'string', description: 'Relative path. Default "."' },
+          depth: { type: 'integer', description: '1-4. Default 1.' }
+        } }
+      }},
+      { type: 'function', function: {
+        name: 'read_file',
+        description: 'Read project text file.',
+        parameters: { type: 'object', properties: {
+          path: { type: 'string' },
+          maxBytes: { type: 'integer', description: 'Default 200000.' }
+        }, required: ['path'] }
+      }},
+      { type: 'function', function: {
+        name: 'write_file',
+        description: 'Create/overwrite project text file.',
+        parameters: { type: 'object', properties: {
+          path: { type: 'string' },
+          content: { type: 'string' }
+        }, required: ['path', 'content'] }
+      }},
+      { type: 'function', function: {
+        name: 'edit_file',
+        description: 'Replace text in project file.',
+        parameters: { type: 'object', properties: {
+          path: { type: 'string' },
+          oldText: { type: 'string' },
+          newText: { type: 'string' },
+          replaceAll: { type: 'boolean' }
+        }, required: ['path', 'oldText', 'newText'] }
+      }},
+      { type: 'function', function: {
+        name: 'search_in_files',
+        description: 'Search text in project.',
+        parameters: { type: 'object', properties: {
+          query: { type: 'string' },
+          path: { type: 'string', description: 'Default "."' },
+          maxResults: { type: 'integer', description: 'Default 40.' }
+        }, required: ['query'] }
+      }},
+      { type: 'function', function: {
+        name: 'run_command',
+        description: 'Run shell command in project.',
+        parameters: { type: 'object', properties: {
+          command: { type: 'string' },
+          cwd: { type: 'string', description: 'Relative cwd. Default "."' },
+          timeoutMs: { type: 'integer', description: 'Default 30000.' }
+        }, required: ['command'] }
+      }},
+      { type: 'function', function: {
+        name: 'ask_questions',
+        description: 'Ask user clarifying questions and wait for answers.',
+        parameters: { type: 'object', properties: {
+          title: { type: 'string' },
+          questions: { type: 'array', items: { type: 'object', properties: {
+            id: { type: 'string' },
+            question: { type: 'string' },
+            options: { type: 'array', items: { type: 'object', properties: {
+              id: { type: 'string' },
+              label: { type: 'string' }
+            }, required: ['label'] } },
+            recommended: { type: 'string', description: 'Recommended option id/label.' },
+            allowCustom: { type: 'boolean' }
+          }, required: ['question'] } }
+        }, required: ['questions'] }
+      }}
     ];
   }
 
@@ -2260,6 +2362,7 @@
       case 'edit_file': return `Редактирую файл${a.path ? `: ${a.path}` : ''}`;
       case 'search_in_files': return `Ищу по проекту${a.query ? `: ${a.query}` : ''}`;
       case 'run_command': return describeCommand(a.command);
+      case 'ask_questions': return 'Задаю вопрос';
       default: return 'Выполняю действие';
     }
   }
@@ -2297,6 +2400,7 @@
       case 'edit_file': return `Редактирую файл${a.path ? ` «${a.path}»` : ''}`;
       case 'search_in_files': return `Ищу по проекту${a.query ? `: «${a.query}»` : ''}`;
       case 'run_command': return describeCommand(a.command);
+      case 'ask_questions': return 'Задал вопросы';
       default: return 'Выполняю действие';
     }
   }
@@ -2363,7 +2467,7 @@
   function buildToolSystemPrefix() {
     const project = getActiveProject();
     if (!project || !project.path) return '';
-    return `\n\n[Project context]\nActive project: ${project.name || 'Untitled'}\nProject folder: ${project.path}\nYou are in Build mode with file tools. Use tools to inspect/edit files in the project when needed. Prefer precise edits. After changes, briefly explain what you changed.`;
+    return `\n\n[Project]\n${project.name || 'Project'}\n${project.path}\nBuild mode: use tools for files/search/commands. Prefer small edits. If unclear, use ask_questions. After changes, explain briefly.`;
   }
 
   async function runAgentToolLoop({ chat, assistantMsg, payloadBase, onStatus }) {
@@ -2449,18 +2553,30 @@
         const data = response?.data || {};
         const contentBlocks = Array.isArray(data.content) ? data.content : [];
         const textParts = contentBlocks.filter(b => b && b.type === 'text').map(b => b.text || '').join('');
+        const thinkingParts = contentBlocks
+          .filter(b => b && (b.type === 'thinking' || b.type === 'redacted_thinking'))
+          .map(b => b.thinking || b.text || '')
+          .filter(Boolean)
+          .join('\n');
         const toolUses = contentBlocks.filter(b => b && b.type === 'tool_use');
+        if (thinkingParts) {
+          assistantMsg.reasoning = (assistantMsg.reasoning ? assistantMsg.reasoning + '\n' : '') + thinkingParts;
+        }
         if (textParts) {
-          finalText = (finalText ? (finalText + '\n\n') : '') + textParts;
-          const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
-          assistantMsg.content = prefix + finalText;
+          const sep = finalText ? '\n\n' : '';
+          finalText = finalText + sep + textParts;
+          pushTimelineText(assistantMsg, sep + textParts);
+          assistantMsg.content = finalText;
           onStatus(toolUses.length ? 'Использую инструменты...' : 'Отвечаю...');
+          scheduleAssistantRender(assistantMsg);
+        } else if (thinkingParts) {
           scheduleAssistantRender(assistantMsg);
         }
         if (!toolUses.length) {
-          const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
-          const fallback = (Array.isArray(assistantMsg.toolEvents) && assistantMsg.toolEvents.length) ? 'Готово.' : '(пустой ответ)';
-          return prefix + (finalText || fallback);
+          syncContentFromTimeline(assistantMsg);
+          if (!assistantMsg.content && Array.isArray(assistantMsg.toolEvents) && assistantMsg.toolEvents.length) assistantMsg.content = 'Готово.';
+          if (!assistantMsg.content) assistantMsg.content = '(пустой ответ)';
+          return assistantMsg.content;
         }
         // append assistant tool_use message
         const assistantToolCalls = toolUses.map(tu => ({
@@ -2476,9 +2592,23 @@
           const name = tu.name;
           const args = tu.input || {};
           onStatus(toolStatusLabel(name, args));
+
+          if (name === 'ask_questions') {
+            let qResult;
+            try {
+              qResult = await handleAskQuestionsTool(args, assistantMsg, onStatus);
+            } catch (e) {
+              qResult = { error: String(e?.message || e) };
+            }
+            scheduleAssistantRender(assistantMsg);
+            messages.push({ role: 'tool', tool_call_id: tu.id, name, content: JSON.stringify(qResult) });
+            continue;
+          }
+
           if (!Array.isArray(assistantMsg.toolEvents)) assistantMsg.toolEvents = [];
           const ev = { id: uid(), name, args, status: 'running', result: null, label: toolActionLabel(name, args) };
           assistantMsg.toolEvents.push(ev);
+          pushTimelineTool(assistantMsg, ev.id);
           assistantMsg.content = finalText;
           scheduleAssistantRender(assistantMsg);
           let result;
@@ -2512,18 +2642,28 @@
       const msg = choice?.message || {};
       const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
       const text = typeof msg.content === 'string' ? msg.content : (Array.isArray(msg.content) ? msg.content.map(p => p?.text || '').join('') : '');
+      const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content
+        : (typeof msg.reasoning === 'string' ? msg.reasoning
+        : (typeof msg.thinking === 'string' ? msg.thinking : ''));
+      if (reasoning) {
+        assistantMsg.reasoning = (assistantMsg.reasoning ? assistantMsg.reasoning + '\n' : '') + reasoning;
+      }
 
       if (text) {
-        finalText = (finalText ? (finalText + '\n\n') : '') + text;
-        const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
-        assistantMsg.content = prefix + finalText;
+        const sep = finalText ? '\n\n' : '';
+        finalText = finalText + sep + text;
+        pushTimelineText(assistantMsg, sep + text);
+        assistantMsg.content = finalText;
+        scheduleAssistantRender(assistantMsg);
+      } else if (reasoning) {
         scheduleAssistantRender(assistantMsg);
       }
 
       if (!toolCalls.length) {
-        const prefix = toolLog ? (`_Инструменты:_${toolLog}\n\n---\n\n`) : '';
-        const fallback = (Array.isArray(assistantMsg.toolEvents) && assistantMsg.toolEvents.length) ? 'Готово.' : '(пустой ответ)';
-        return prefix + (finalText || fallback);
+        syncContentFromTimeline(assistantMsg);
+        if (!assistantMsg.content && Array.isArray(assistantMsg.toolEvents) && assistantMsg.toolEvents.length) assistantMsg.content = 'Готово.';
+        if (!assistantMsg.content) assistantMsg.content = '(пустой ответ)';
+        return assistantMsg.content;
       }
 
       messages = [...messages, { role: 'assistant', content: text || '', tool_calls: toolCalls }];
@@ -2534,9 +2674,28 @@
         const name = tc?.function?.name || tc?.name || '';
         const args = safeJsonParse(tc?.function?.arguments) || tc?.function?.arguments || {};
         onStatus(toolStatusLabel(name, args));
+
+        if (name === 'ask_questions') {
+          let qResult;
+          try {
+            qResult = await handleAskQuestionsTool(args, assistantMsg, onStatus);
+          } catch (e) {
+            qResult = { error: String(e?.message || e) };
+          }
+          scheduleAssistantRender(assistantMsg);
+          messages.push({
+            role: 'tool',
+            tool_call_id: tc.id || `tool_${Date.now()}_${Math.random().toString(16).slice(2)}`,
+            name,
+            content: JSON.stringify(qResult)
+          });
+          continue;
+        }
+
         if (!Array.isArray(assistantMsg.toolEvents)) assistantMsg.toolEvents = [];
         const ev = { id: uid(), name, args, status: 'running', result: null, label: toolActionLabel(name, args) };
         assistantMsg.toolEvents.push(ev);
+        pushTimelineTool(assistantMsg, ev.id);
         assistantMsg.content = finalText;
         scheduleAssistantRender(assistantMsg);
         let result;
@@ -2571,6 +2730,64 @@
     try { return JSON.parse(str); } catch { return null; }
   }
 
+  function waitForQuestionAnswers(questionSetId) {
+    return new Promise((resolve) => {
+      if (!state.pendingQuestionResolvers) state.pendingQuestionResolvers = {};
+      state.pendingQuestionResolvers[questionSetId] = resolve;
+    });
+  }
+
+  function resolveQuestionAnswers(questionSetId, answers) {
+    const fn = state.pendingQuestionResolvers && state.pendingQuestionResolvers[questionSetId];
+    if (fn) {
+      delete state.pendingQuestionResolvers[questionSetId];
+      fn(answers);
+    }
+  }
+
+  function cancelPendingQuestions(reason = 'cancelled') {
+    const pending = state.pendingQuestionResolvers || {};
+    for (const id of Object.keys(pending)) {
+      try { pending[id]({ __cancelled: true, reason }); } catch {}
+      delete pending[id];
+    }
+  }
+
+  async function handleAskQuestionsTool(args, assistantMsg, onStatus) {
+    const qid = uid();
+    const qset = {
+      id: qid,
+      title: String(args?.title || 'Вопросы'),
+      questions: Array.isArray(args?.questions) ? args.questions.map((q, i) => ({
+        id: String(q?.id || ('q' + (i + 1))),
+        question: String(q?.question || q?.text || 'Вопрос'),
+        options: Array.isArray(q?.options) ? q.options.map((o, j) => ({
+          id: String((o && o.id) || ('o' + (j + 1))),
+          label: String((o && (o.label || o.text)) || o || '')
+        })).filter(o => o.label) : [],
+        recommended: q?.recommended != null ? String(q.recommended) : '',
+        allowCustom: q?.allowCustom !== false
+      })) : [],
+      answered: false,
+      answers: {}
+    };
+    if (!Array.isArray(assistantMsg.questions)) assistantMsg.questions = [];
+    assistantMsg.questions.push(qset);
+    pushTimelineQuestions(assistantMsg, qset.id);
+    onStatus('Нужен ответ на вопрос');
+    scheduleAssistantRender(assistantMsg);
+    saveStore();
+    const answers = await waitForQuestionAnswers(qid);
+    if (answers && answers.__cancelled) {
+      throw new Error('Ожидание ответа отменено');
+    }
+    qset.answered = true;
+    qset.answers = (answers && answers.answers && typeof answers.answers === 'object') ? answers.answers : {};
+    scheduleAssistantRender(assistantMsg);
+    saveStore();
+    return { ok: true, answers: qset.answers };
+  }
+
   let _assistantRenderTimer = null;
   let _assistantRenderMsg = null;
   function scheduleAssistantRender(msg) {
@@ -2591,6 +2808,7 @@
     if (state.isGenerating) {
       // Soft stop: signal the active loop/stream to finish gracefully.
       state.abortRequested = true;
+      cancelPendingQuestions('aborted');
       setStatus('Останавливаю...');
       const msg = state._streamingMsg;
       if (msg && !msg.content) {
@@ -3736,10 +3954,24 @@
     if (dom.btnUpdateInstall) dom.btnUpdateInstall.addEventListener('click', installUpdate);
 
     // Double-click titlebar to maximize/restore
-    const titlebarDrag = document.querySelector('.titlebar-drag');
-    if (titlebarDrag) {
-      titlebarDrag.addEventListener('dblclick', () => window.femboy?.window?.maximize());
+    const titlebar = document.querySelector('.titlebar');
+    if (titlebar) {
+      titlebar.addEventListener('dblclick', (e) => {
+        if (e.target.closest('.titlebar-controls')) return;
+        window.femboy?.window?.maximize();
+      });
     }
+    // Maximized state (rounded corners toggle)
+    const syncMaximized = async () => {
+      try {
+        const max = await window.femboy?.window?.isMaximized?.();
+        document.body.classList.toggle('is-maximized', !!max);
+      } catch {}
+    };
+    if (window.femboy?.window?.onMaximizedChange) {
+      window.femboy.window.onMaximizedChange((v) => document.body.classList.toggle('is-maximized', !!v));
+    }
+    syncMaximized();
 
     // Sidebar
     dom.btnNewChat.addEventListener('click', () => {
@@ -3769,6 +4001,56 @@
     // Close modal on overlay click
     dom.settingsModal.addEventListener('click', (e) => {
       if (e.target === dom.settingsModal) closeSettings();
+    });
+
+    // Question blocks (agent asks clarifying questions)
+    dom.messageList.addEventListener('click', (e) => {
+      const opt = e.target.closest('.question-option');
+      if (opt) {
+        if (opt.disabled) return;
+        const qsetId = opt.getAttribute('data-question-set');
+        const qid = opt.getAttribute('data-question-id');
+        const label = opt.getAttribute('data-option-label') || opt.textContent.trim();
+        if (!qsetId || !qid) return;
+        if (!state.questionDrafts) state.questionDrafts = {};
+        if (!state.questionDrafts[qsetId]) state.questionDrafts[qsetId] = {};
+        state.questionDrafts[qsetId][qid] = label;
+        const block = opt.closest('.question-block');
+        if (block) {
+          block.querySelectorAll(`.question-option[data-question-id="${CSS.escape(qid)}"]`).forEach(b => b.classList.remove('selected'));
+          opt.classList.add('selected');
+        }
+        return;
+      }
+
+      const submit = e.target.closest('[data-question-submit]');
+      if (submit) {
+        const qsetId = submit.getAttribute('data-question-submit');
+        if (!qsetId) return;
+        const block = submit.closest('.question-block');
+        const answers = { ...(state.questionDrafts?.[qsetId] || {}) };
+        if (block) {
+          block.querySelectorAll('.question-custom-input').forEach(inp => {
+            const qid = inp.getAttribute('data-question-id');
+            const val = String(inp.value || '').trim();
+            if (qid && val) answers[qid] = val;
+          });
+          // Auto-pick recommended if unanswered
+          block.querySelectorAll('.question-item').forEach(item => {
+            const anyBtn = item.querySelector('.question-option');
+            const qid = anyBtn?.getAttribute('data-question-id');
+            if (!qid || answers[qid]) return;
+            const rec = item.querySelector('.question-option.recommended');
+            if (rec) answers[qid] = rec.getAttribute('data-option-label') || rec.textContent.trim();
+          });
+        }
+        resolveQuestionAnswers(qsetId, { answers });
+        // UI will be updated by the agent loop after resolve; but also disable buttons now
+        if (block) {
+          block.querySelectorAll('.question-option, .question-submit, .question-custom-input').forEach(el => { el.disabled = true; });
+        }
+        return;
+      }
     });
 
     // Escape closes modal / sidebar / search
@@ -3954,7 +4236,7 @@
     }
 
     // Background
-    dom.btnCycleBg.addEventListener('click', cycleBackground);
+    if (dom.btnCycleBg) dom.btnCycleBg.addEventListener('click', cycleBackground);
 
     // Global click delegation
     document.addEventListener('click', handleGlobalClick);
@@ -4090,7 +4372,7 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.8 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.9 — cute code, serious power ♡', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {

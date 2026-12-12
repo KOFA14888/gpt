@@ -5,7 +5,12 @@ contextBridge.exposeInMainWorld('femboy', {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     maximize: () => ipcRenderer.invoke('window:maximize'),
     close: () => ipcRenderer.invoke('window:close'),
-    isMaximized: () => ipcRenderer.invoke('window:isMaximized')
+    isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    onMaximizedChange: (callback) => {
+      const listener = (_event, value) => callback(value);
+      ipcRenderer.on('window:maximized-change', listener);
+      return () => ipcRenderer.removeListener('window:maximized-change', listener);
+    }
   },
   app: {
     setZoomFactor: (factor) => ipcRenderer.invoke('app:setZoomFactor', factor)
