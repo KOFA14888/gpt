@@ -1568,9 +1568,23 @@
     scrollMessagesToBottom(false);
   }
 
-  function deleteChat(chatId) {
+  async function deleteChat(chatId) {
     const idx = state.chats.findIndex(c => c.id === chatId);
     if (idx === -1) return;
+
+    const chat = state.chats[idx];
+    const isStreamingThisChat = state.isGenerating && state._streamingChat === chat;
+    if (isStreamingThisChat) {
+      // Stop the stream first, otherwise the loop keeps writing into a chat
+      // object that no longer exists and isGenerating stays stuck.
+      state.abortRequested = true;
+      cancelPendingQuestions('aborted');
+      try { await window.femboy?.chat?.abort?.(state.activeRequestId); } catch { /* ignore */ }
+      state._streamingMsg = null;
+      state._streamingChat = null;
+      state.isGenerating = false;
+      syncGeneratingUI();
+    }
 
     const wasActive = state.activeChatId === chatId;
     state.chats.splice(idx, 1);
@@ -2550,6 +2564,30 @@
     return lines.join('\n');
   }
 
+  // Rough token estimate (chars/4) — good enough to keep requests inside the
+  // provider window instead of letting the API return 400.
+  function estimateTokens(value) {
+    if (typeof value === 'string') return Math.ceil(value.length / 4);
+    if (Array.isArray(value)) return value.reduce((sum, part) => sum + estimateTokens(part?.text || ''), 0);
+    return 0;
+  }
+
+  // Keep the newest messages that fit into the budget, but always keep the most
+  // recent user turn so the model still sees the actual request.
+  function trimMessagesToBudget(msgs, maxTokens) {
+    const out = [];
+    let used = 0;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (!m || m.role === 'system') continue;
+      const cost = estimateTokens(m.content) + 4;
+      if (out.length > 0 && used + cost > maxTokens) break;
+      out.unshift(m);
+      used += cost;
+    }
+    return out;
+  }
+
   function buildMessagesForAPI(chat) {
     const msgs = [];
 
@@ -2576,7 +2614,13 @@
       }
     }
 
-    return msgs;
+    const systemMsg = msgs.length && msgs[0].role === 'system' ? msgs[0] : null;
+    const bodyMsgs = systemMsg ? msgs.slice(1) : msgs;
+    const budget = Number(state.settings?.contextTokens) > 0
+      ? Math.min(Number(state.settings.contextTokens), 200000)
+      : 120000;
+    const trimmed = trimMessagesToBudget(bodyMsgs, budget);
+    return systemMsg ? [systemMsg, ...trimmed] : trimmed;
   }
 
   function getActiveProjectPath() {
@@ -3138,10 +3182,12 @@
 
   async function sendCurrentMessage() {
     if (state.isGenerating) {
-      // Soft stop: signal the active loop/stream to finish gracefully.
+      // Hard stop: ask the backend to drop the connection, then let the
+      // in-flight promise settle (its catch/finally cleans up the UI).
       state.abortRequested = true;
       cancelPendingQuestions('aborted');
       setStatus('Останавливаю...');
+      try { await window.femboy?.chat?.abort?.(state.activeRequestId); } catch { /* best effort */ }
       const msg = state._streamingMsg;
       if (msg && !msg.content) {
         msg.pending = true;
@@ -3215,7 +3261,11 @@
     state._streamingChat = chat;
     syncGeneratingUI();
 
+    const requestId = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    state.activeRequestId = requestId;
+
     const payload = {
+      requestId,
       provider: provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
       baseUrl: state.settings.baseUrl || provider.baseUrl,
       apiKey: state.settings.apiKey,
@@ -3349,12 +3399,19 @@
 
     } catch (err) {
       assistantMsg.pending = false;
-      assistantMsg.error = true;
       const msg = (err && err.message) ? err.message : String(err);
-      assistantMsg.content =
-        `**Ошибка API**\n\n\`${msg}\`\n\n` +
-        `Проверь провайдера, ключ, модель и Base URL.`;
-      console.error('Chat request failed:', err);
+      if (state.abortRequested || /aborted/i.test(msg)) {
+        // User pressed stop — not an error.
+        assistantMsg.error = false;
+        if (!assistantMsg.content) assistantMsg.content = '_Генерация остановлена._';
+        else assistantMsg.content += '\n\n_[Остановлено пользователем]_';
+      } else {
+        assistantMsg.error = true;
+        assistantMsg.content =
+          `**Ошибка API**\n\n\`${msg}\`\n\n` +
+          `Проверь провайдера, ключ, модель и Base URL.`;
+        console.error('Chat request failed:', err);
+      }
     } finally {
       if (typeof unsubscribe === 'function') unsubscribe();
       if (state._streamingMsg !== assistantMsg) {

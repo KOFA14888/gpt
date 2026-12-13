@@ -141,6 +141,52 @@ function normalizeBaseUrl(url) {
   return String(url || '').trim().replace(/\/+$/, '');
 }
 
+// Single source of truth for API endpoints. Both the streaming and the
+// non-streaming request paths use this, so providers with non-standard base
+// URLs (Gemini's `/v1beta/openai`, full `.../chat/completions` URLs, ...) work
+// the same way everywhere.
+function resolveChatEndpoint({ provider, baseUrl, stream = true }) {
+  const base = normalizeBaseUrl(baseUrl);
+  if (!base) throw new Error('API base URL is missing.');
+  if (provider === 'anthropic') {
+    // Accept: .../v1, .../v1/messages, or a bare host.
+    if (/\/messages$/.test(base)) return base;
+    if (/\/v1$/.test(base)) return `${base}/messages`;
+    return `${base}/v1/messages`;
+  }
+  // OpenAI-compatible: accept a full chat completions URL, a .../v1 style root,
+  // or anything else (e.g. Gemini's .../v1beta/openai) and append only the path.
+  if (/\/(chat\/completions|completions)$/.test(base)) return base;
+  return `${base}/chat/completions`;
+}
+
+function resolveModelsEndpoint({ provider, baseUrl }) {
+  const base = normalizeBaseUrl(baseUrl);
+  if (!base) throw new Error('API base URL is missing.');
+  if (/\/models$/.test(base)) return base;
+  if (provider === 'anthropic') {
+    if (/\/v1$/.test(base)) return `${base}/models`;
+    return `${base}/v1/models`;
+  }
+  return `${base}/models`;
+}
+
+// Hard cap for a single chat request so a stalled provider cannot hang the
+// request (and the main process) forever.
+const CHAT_IDLE_TIMEOUT_MS = 120000;
+const CHAT_TOTAL_TIMEOUT_MS = 10 * 60 * 1000;
+
+// Live chat requests, keyed by request id, so the renderer can actually abort.
+const activeChatRequests = new Map();
+
+function abortChatRequest(requestId) {
+  const entry = activeChatRequests.get(requestId);
+  if (!entry) return false;
+  try { entry.req.destroy(new Error('aborted')); } catch { /* already closed */ }
+  activeChatRequests.delete(requestId);
+  return true;
+}
+
 function detectProvider(payload) {
   const explicit = String(payload?.provider || '').trim().toLowerCase();
   if (explicit === 'anthropic') return 'anthropic';
@@ -211,21 +257,13 @@ ipcMain.handle('models:list', async (_event, payload) => {
   const apiKey = String(payload?.apiKey || '').trim();
   if (!baseUrl) throw new Error('API base URL is missing.');
 
-  let endpoint;
-  let headers = { 'Content-Type': 'application/json' };
-
+  const endpoint = resolveModelsEndpoint({ provider, baseUrl });
+  const headers = { 'Content-Type': 'application/json' };
   if (provider === 'anthropic') {
-    endpoint = baseUrl.endsWith('/v1') ? baseUrl + '/models' : baseUrl + '/v1/models';
-    // ensure we don't double /v1/v1
-    endpoint = endpoint.replace(/\/v1\/v1\//g, '/v1/');
     headers['x-api-key'] = apiKey;
     headers['anthropic-version'] = '2023-06-01';
-  } else {
-    const base = baseUrl;
-    // For Gemini OpenAI-compatible, /models works at same base
-    if (base.endsWith('/v1')) endpoint = base + '/models';
-    else endpoint = base + '/models';
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+  } else if (apiKey) {
+    headers['Authorization'] = `Bearer ${apiKey}`;
   }
 
   const urlObj = new URL(endpoint);
@@ -260,14 +298,7 @@ function buildRequestOptions(payload) {
   if (!model) throw new Error('Model is missing.');
 
   if (provider === 'anthropic') {
-    let endpoint = baseUrl;
-    if (endpoint.endsWith('/messages')) {
-      // ok
-    } else if (endpoint.endsWith('/v1')) {
-      endpoint = endpoint + '/messages';
-    } else {
-      endpoint = endpoint + '/v1/messages';
-    }
+    const endpoint = resolveChatEndpoint({ provider, baseUrl, stream });
 
     const systemParts = [];
     const outMessages = [];
@@ -337,12 +368,7 @@ function buildRequestOptions(payload) {
   }
 
   // OpenAI-compatible
-  let endpoint = baseUrl;
-  if (endpoint.endsWith('/chat/completions')) {
-    // ok
-  } else {
-    endpoint = endpoint + '/chat/completions';
-  }
+  const endpoint = resolveChatEndpoint({ provider, baseUrl, stream });
 
   const normalized = messages
     .filter(m => m && (m.role === 'system' || m.role === 'user' || m.role === 'assistant'))
@@ -368,7 +394,10 @@ function buildRequestOptions(payload) {
 }
 
 function requestChatCompletion(event, payload) {
-  const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  // Prefer the id the renderer generated so it can abort before the first
+  // chunk arrives (no round-trip needed to learn the id).
+  const requestId = String(payload?.requestId || '').trim()
+    || `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const { provider, urlObj, headers, body } = buildRequestOptions(payload);
   const isHttps = urlObj.protocol === 'https:';
   const lib = isHttps ? https : http;
@@ -376,6 +405,41 @@ function requestChatCompletion(event, payload) {
   headers['Content-Length'] = Buffer.byteLength(bodyStr);
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let idleTimer = null;
+    let totalTimer = null;
+
+    const cleanup = () => {
+      clearTimeout(idleTimer);
+      clearTimeout(totalTimer);
+      activeChatRequests.delete(requestId);
+    };
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn(value);
+    };
+    const fail = (err) => settle(reject, err);
+    const finish = (value) => settle(resolve, value);
+
+    const touchIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        try { req.destroy(); } catch {}
+        fail(new Error(`Провайдер не отвечает более ${Math.round(CHAT_IDLE_TIMEOUT_MS / 1000)} с. Запрос отменён.`));
+      }, CHAT_IDLE_TIMEOUT_MS);
+    };
+    totalTimer = setTimeout(() => {
+      try { req.destroy(); } catch {}
+      fail(new Error('Превышено максимальное время ожидания ответа (10 минут).'));
+    }, CHAT_TOTAL_TIMEOUT_MS);
+
+    const send = (payload) => {
+      if (event.sender.isDestroyed()) return;
+      send(payload);
+    };
+
     const req = lib.request({
       protocol: urlObj.protocol,
       hostname: urlObj.hostname,
@@ -391,6 +455,7 @@ function requestChatCompletion(event, payload) {
       const status = res.statusCode || 0;
       const contentType = String(res.headers['content-type'] || '').toLowerCase();
 
+      touchIdle();
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
         if (status >= 400 && !contentType.includes('text/event-stream')) {
@@ -418,12 +483,12 @@ function requestChatCompletion(event, payload) {
               const reasoning = deltaObj.reasoning_content || deltaObj.reasoning || deltaObj.thinking;
               if (typeof reasoning === 'string' && reasoning.length > 0) {
                 fullReasoning += reasoning;
-                event.sender.send('chat:chunk', { requestId, reasoning, done: false });
+                send({ requestId, reasoning, done: false });
               }
               const delta = deltaObj.content;
               if (typeof delta === 'string' && delta.length > 0) {
                 fullText += delta;
-                event.sender.send('chat:chunk', { requestId, delta, done: false });
+                send({ requestId, delta, done: false });
               }
               if (typeof delta === 'string' || typeof reasoning === 'string') continue;
             }
@@ -432,7 +497,7 @@ function requestChatCompletion(event, payload) {
             const msg = choice?.message?.content;
             if (typeof msg === 'string' && msg.length > 0 && fullText.length === 0) {
               fullText = msg;
-              event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
+              send({ requestId, delta: msg, done: false });
               continue;
             }
 
@@ -441,17 +506,17 @@ function requestChatCompletion(event, payload) {
               const d = parsed?.delta || {};
               if (d.type === 'thinking_delta' && typeof d.thinking === 'string') {
                 fullReasoning += d.thinking;
-                event.sender.send('chat:chunk', { requestId, reasoning: d.thinking, done: false });
+                send({ requestId, reasoning: d.thinking, done: false });
                 continue;
               }
               if (d.type === 'text_delta' && typeof d.text === 'string') {
                 fullText += d.text;
-                event.sender.send('chat:chunk', { requestId, delta: d.text, done: false });
+                send({ requestId, delta: d.text, done: false });
                 continue;
               }
               if (typeof d.text === 'string' && d.text) {
                 fullText += d.text;
-                event.sender.send('chat:chunk', { requestId, delta: d.text, done: false });
+                send({ requestId, delta: d.text, done: false });
                 continue;
               }
             }
@@ -482,7 +547,7 @@ function requestChatCompletion(event, payload) {
                   (Array.isArray(parsed?.content) ? parsed.content.map(c => c?.text || '').join('') : null);
                 if (typeof delta === 'string' && delta.length > 0) {
                   fullText += delta;
-                  event.sender.send('chat:chunk', { requestId, delta, done: false });
+                  send({ requestId, delta, done: false });
                 }
               } catch { /* ignore */ }
             }
@@ -491,29 +556,29 @@ function requestChatCompletion(event, payload) {
               const parsed = JSON.parse(trimmed);
               if (status >= 400) {
                 const errMsg = parsed?.error?.message || parsed?.message || JSON.stringify(parsed);
-                reject(new Error(`API error (${status}): ${errMsg}`));
+                fail(new Error(`API error (${status}): ${errMsg}`));
                 return;
               }
               const msg = parsed?.choices?.[0]?.message?.content;
               if (typeof msg === 'string' && fullText.length === 0) {
                 fullText = msg;
-                event.sender.send('chat:chunk', { requestId, delta: msg, done: false });
+                send({ requestId, delta: msg, done: false });
               }
               if (!msg && Array.isArray(parsed?.content) && fullText.length === 0) {
                 const text = parsed.content.filter(p => p && p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('');
                 const thinking = parsed.content.filter(p => p && p.type === 'thinking' && typeof p.thinking === 'string').map(p => p.thinking).join('');
                 if (thinking) {
                   fullReasoning += thinking;
-                  event.sender.send('chat:chunk', { requestId, reasoning: thinking, done: false });
+                  send({ requestId, reasoning: thinking, done: false });
                 }
                 if (text) {
                   fullText = text;
-                  event.sender.send('chat:chunk', { requestId, delta: text, done: false });
+                  send({ requestId, delta: text, done: false });
                 }
               }
             } catch {
               if (status >= 400) {
-                reject(new Error(`API error (${status}): ${trimmed.slice(0, 500)}`));
+                fail(new Error(`API error (${status}): ${trimmed.slice(0, 500)}`));
                 return;
               }
             }
@@ -526,16 +591,27 @@ function requestChatCompletion(event, payload) {
             const parsed = JSON.parse(msg);
             msg = parsed?.error?.message || parsed?.message || msg;
           } catch { /* keep raw */ }
-          reject(new Error(`API error (${status})${msg ? ': ' + msg.slice(0, 500) : ''}`));
+          fail(new Error(`API error (${status})${msg ? ': ' + msg.slice(0, 500) : ''}`));
           return;
         }
 
-        event.sender.send('chat:chunk', { requestId, delta: '', reasoning: '', done: true });
-        resolve({ requestId, ok: true, status, text: fullText, reasoning: fullReasoning, provider });
+        send({ requestId, delta: '', reasoning: '', done: true });
+        finish({ requestId, ok: true, status, text: fullText, reasoning: fullReasoning, provider });
       });
+      res.on('error', (err) => fail(err));
     });
 
-    req.on('error', (err) => reject(err));
+    req.on('error', (err) => {
+      if (err && /aborted/i.test(String(err.message))) fail(new Error('aborted'));
+      else fail(err);
+    });
+    // Keep the socket open but silence idle waits (idle timer covers this).
+    req.setTimeout(CHAT_IDLE_TIMEOUT_MS, () => {
+      try { req.destroy(); } catch {}
+      fail(new Error(`Провайдер не отвечает более ${Math.round(CHAT_IDLE_TIMEOUT_MS / 1000)} с. Запрос отменён.`));
+    });
+    activeChatRequests.set(requestId, { req, abort: () => { try { req.destroy(); } catch {} } });
+    touchIdle();
     req.write(bodyStr);
     req.end();
   });
@@ -543,6 +619,11 @@ function requestChatCompletion(event, payload) {
 
 ipcMain.handle('chat:request', async (event, payload) => {
   return await requestChatCompletion(event, payload);
+});
+
+// Lets the renderer stop a stream for real instead of only ignoring chunks.
+ipcMain.handle('chat:abort', async (_event, requestId) => {
+  return { ok: abortChatRequest(String(requestId || '')) };
 });
 
 function requestChatCompletionOnce(payload = {}) {
@@ -554,20 +635,15 @@ function requestChatCompletionOnce(payload = {}) {
       const body = payload?.body && typeof payload.body === 'object' ? { ...payload.body } : {};
 
       if (!baseUrl) { reject(new Error('Base URL is empty.')); return; }
-      if (provider !== 'ollama' && !apiKey && !baseUrl.includes('localhost')) {
-        // allow local endpoints without key
-      }
 
-      let urlStr;
-      let headers = { 'Content-Type': 'application/json' };
-
-      if (provider === 'anthropic') {
-        urlStr = baseUrl.endsWith('/v1') ? `${baseUrl}/messages` : `${baseUrl}/v1/messages`;
+      const detected = detectProvider({ provider, baseUrl });
+      const urlStr = resolveChatEndpoint({ provider: detected, baseUrl, stream: false });
+      const headers = { 'Content-Type': 'application/json' };
+      if (detected === 'anthropic') {
         headers['x-api-key'] = apiKey;
         headers['anthropic-version'] = '2023-06-01';
-      } else {
-        urlStr = baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
-        if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      } else if (apiKey) {
+        headers['Authorization'] = `Bearer ${apiKey}`;
       }
 
       const parsedUrl = new URL(urlStr);
@@ -605,6 +681,10 @@ function requestChatCompletionOnce(payload = {}) {
         });
       });
       req.on('error', reject);
+      req.setTimeout(120000, () => {
+        try { req.destroy(); } catch {}
+        reject(new Error('Провайдер не отвечает более 120 с. Запрос отменён.'));
+      });
       req.write(bodyStr);
       req.end();
     } catch (e) {
@@ -901,14 +981,30 @@ ipcMain.handle('fs:readFile', async (_e, payload = {}) => {
   const stat = fs.statSync(resolved);
   if (stat.isDirectory()) throw new Error('Это папка, а не файл: ' + rel);
   const maxBytes = Math.max(1024, Math.min(1024 * 1024, Number(payload.maxBytes) || 200 * 1024));
-  const buf = fs.readFileSync(resolved);
-  const sliced = buf.length > maxBytes ? buf.subarray(0, maxBytes) : buf;
-  const content = sliced.toString('utf-8');
+  if (stat.size > 20 * 1024 * 1024) {
+    throw new Error(`Файл слишком большой (${Math.round(stat.size / 1024 / 1024)} МБ). Читай его частями.`);
+  }
+  // Read only the requested window instead of pulling a whole (possibly huge)
+  // file into memory first.
+  const fd = fs.openSync(resolved, 'r');
+  let buf;
+  try {
+    const toRead = Math.min(stat.size, maxBytes);
+    buf = Buffer.alloc(toRead);
+    if (toRead > 0) fs.readSync(fd, buf, 0, toRead, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  // Reject obvious binaries so the model does not get a wall of mojibake.
+  if (buf.subarray(0, 8000).includes(0)) {
+    throw new Error(`Похоже, это двоичный файл («${rel}»). Показываю только текстовые.`);
+  }
+  const content = buf.toString('utf-8');
   return {
     root,
     path: rel.replace(/\\/g, '/'),
     size: stat.size,
-    truncated: buf.length > maxBytes,
+    truncated: stat.size > maxBytes,
     content
   };
 });
@@ -931,7 +1027,11 @@ ipcMain.handle('fs:editFile', async (_e, payload = {}) => {
   const count = content.split(oldText).length - 1;
   if (count === 0) throw new Error('Не найден фрагмент для замены в ' + rel);
   if (count > 1 && !payload.replaceAll) throw new Error(`Фрагмент встречается ${count} раз. Уточни oldText или используй replaceAll.`);
-  const next = payload.replaceAll ? content.split(oldText).join(newText) : content.replace(oldText, newText);
+  // Use a replacer function so `$&`, `$1`, `$'` in user/model text are treated
+  // literally instead of being expanded as regex replacement patterns.
+  const next = payload.replaceAll
+    ? content.split(oldText).join(newText)
+    : content.replace(oldText, () => newText);
   fs.writeFileSync(resolved, next, 'utf-8');
   return { root, path: rel.replace(/\\/g, '/'), replacements: payload.replaceAll ? count : 1 };
 });

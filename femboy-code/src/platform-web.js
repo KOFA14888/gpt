@@ -416,10 +416,17 @@
   }
 
   // Streaming (SSE) for chat:request
+  // Abort plumbing for the web/Android adapter so "stop" behaves like desktop.
+  let activeStreamController = null;
+
   async function requestStream(payload, onChunk) {
     const { provider, endpoint, headers, body } = buildRequest(payload);
     body.stream = true;
-    const res = await doFetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    activeStreamController = controller;
+    const opts = { method: 'POST', headers, body: JSON.stringify(body) };
+    if (controller) opts.signal = controller.signal;
+    const res = await doFetch(endpoint, opts);
     if (!res.ok) {
       const raw = await res.text();
       let parsed = null; try { parsed = JSON.parse(raw); } catch {}
@@ -545,6 +552,14 @@
     chat: {
       request: async (payload) => requestStream(payload, (data) => { for (const cb of chatChunkListeners) { try { cb(data); } catch {} } }),
       requestOnce: async (payload) => requestOnce(payload),
+      abort: async () => {
+        if (activeStreamController) {
+          try { activeStreamController.abort(); } catch {}
+          activeStreamController = null;
+          return { ok: true };
+        }
+        return { ok: false };
+      },
       onChunk: (callback) => { chatChunkListeners.add(callback); return () => chatChunkListeners.delete(callback); }
     }
   };

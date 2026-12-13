@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('femboy', {
   chat: {
     request: (payload) => ipcRenderer.invoke('chat:request', payload),
     requestOnce: (payload) => ipcRenderer.invoke('chat:requestOnce', payload),
+    abort: (requestId) => ipcRenderer.invoke('chat:abort', requestId),
     onChunk: (callback) => {
       const listener = (_event, data) => callback(data);
       ipcRenderer.on('chat:chunk', listener);
