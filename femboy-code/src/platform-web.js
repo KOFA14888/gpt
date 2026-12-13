@@ -9,7 +9,7 @@
   const IS_CAPACITOR = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const STORAGE_KEY = 'femboy_code_config_v1';
   const VFS_KEY = 'femboy_code_vfs_v1';
-  const APP_VERSION = '1.3.11-android-test';
+  const APP_VERSION = '1.3.12-android-test';
 
   function safeJsonParse(s, fallback) {
     try { return JSON.parse(s); } catch { return fallback; }

@@ -161,12 +161,12 @@ body.is-maximized .splash { border-radius: 0; }
 }
 
 .app {
-  animation: appEnter 520ms cubic-bezier(.16,1,.3,1) both;
-  animation-delay: 120ms;
+  animation: appEnter 420ms cubic-bezier(.16,1,.3,1) both;
+  animation-delay: 80ms;
 }
 @keyframes appEnter {
-  from { opacity: 0; transform: scale(0.992); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 ::selection {
@@ -1431,8 +1431,8 @@ body.is-maximized .app {
   animation: modalIn 220ms ease-out;
 }
 @keyframes modalIn {
-  from { opacity: 0; transform: translateY(10px) scale(0.99); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .modal-header {
   display: flex;
@@ -1802,20 +1802,72 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   .model-pill { max-width: 200px; }
 }
 @media (max-width: 860px) {
+  /* Mobile: sidebar is a visible narrow rail by default, expands as overlay */
   .sidebar {
+    position: relative;
+    top: auto;
+    left: auto;
+    bottom: auto;
+    z-index: 40;
+    width: 72px !important;
+    min-width: 72px !important;
+    padding: 14px 10px 12px 10px;
+    overflow: hidden;
+    transform: none !important;
+    box-shadow: none;
+    background: rgba(10, 10, 10, 0.94);
+  }
+  /* Force rail look on mobile even if JS state differs */
+  .sidebar .sidebar-brand-title,
+  .sidebar .new-chat-btn-text,
+  .sidebar .sidebar-section-label,
+  .sidebar .chat-list,
+  .sidebar .project-card,
+  .sidebar .sidebar-footnote,
+  .sidebar .side-action span {
+    display: none !important;
+  }
+  .sidebar .sidebar-top-row { flex-direction: column; justify-content: center; align-items: center; gap: 10px; }
+  .sidebar .sidebar-brand { justify-content: center; width: 100%; }
+  .sidebar .sidebar-top-actions { display: flex; justify-content: center; width: 100%; }
+  .sidebar .new-chat-btn { width: 42px; min-width: 42px; padding: 0; justify-content: center; margin-left: auto; margin-right: auto; }
+  .sidebar .sidebar-bottom { align-items: center; }
+  .sidebar .side-action { width: 42px; min-width: 42px; padding: 0; justify-content: center; }
+
+  .sidebar.open {
     position: absolute;
     top: 0;
     left: 0;
     bottom: 0;
-    z-index: 40;
-    width: min(292px, calc(100vw - 40px));
-    min-width: 0;
-    transform: translateX(-105%);
-    transition: transform 220ms ease;
-    box-shadow: 20px 0 50px rgba(0,0,0,0.4);
-    background: rgba(10, 10, 10, 0.84);
+    width: min(292px, calc(100vw - 40px)) !important;
+    min-width: 0 !important;
+    padding: 16px 14px 14px 14px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    transform: none !important;
+    box-shadow: 20px 0 50px rgba(0,0,0,0.45);
+    background: rgba(10, 10, 10, 0.97);
   }
-  .sidebar.open { transform: translateX(0); }
+  .sidebar.open .sidebar-brand-title,
+  .sidebar.open .new-chat-btn-text,
+  .sidebar.open .sidebar-section-label,
+  .sidebar.open .chat-list,
+  .sidebar.open .project-card,
+  .sidebar.open .sidebar-footnote,
+  .sidebar.open .side-action span {
+    display: revert !important;
+  }
+  .sidebar.open .chat-list { display: flex !important; }
+  .sidebar.open .project-card { display: block !important; }
+  .sidebar.open .sidebar-section-label { display: flex !important; }
+  .sidebar.open .sidebar-top-row { flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 0; }
+  .sidebar.open .sidebar-brand { justify-content: flex-start; width: auto; }
+  .sidebar.open .sidebar-top-actions { width: auto; }
+  .sidebar.open .new-chat-btn { width: 100%; min-width: 0; padding: 11px 12px; justify-content: flex-start; margin-left: 0; margin-right: 0; }
+  .sidebar.open .sidebar-top { padding-bottom: 14px; }
+  .sidebar.open .sidebar-bottom { align-items: stretch; }
+  .sidebar.open .side-action { width: 100%; min-width: 0; padding: 9px 10px; justify-content: flex-start; }
+
   .mobile-sidebar-btn { display: inline-flex; }
   .main-top { padding: 10px 14px; }
   .messages { padding: 16px 14px 14px 14px; }
@@ -1864,7 +1916,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   border-radius: 10px;
   align-items: center;
   justify-content: center;
-  color: #d8d8d8;
+  color: #d4d4d4;
   border: 1px solid rgba(255,255,255,0.1);
   background: rgba(255,255,255,0.04);
   flex-shrink: 0;
@@ -1876,11 +1928,19 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   border-color: rgba(255,255,255,0.2);
 }
 .sidebar-toggle-icon {
-  transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
   display: block;
 }
-.sidebar-toggle-btn.is-collapsed .sidebar-toggle-icon {
-  transform: rotate(180deg);
+.sidebar-toggle-icon-chevron {
+  transition: transform 180ms ease, opacity 180ms ease;
+  transform-origin: 15.5px 12px;
+  opacity: 0.9;
+}
+.sidebar-toggle-btn.is-collapsed .sidebar-toggle-icon-chevron {
+  transform: scaleX(-1);
+  opacity: 0.7;
+}
+.sidebar-toggle-btn.is-collapsed {
+  background: rgba(255,255,255,0.03);
 }
 
 .sidebar-section-right {
@@ -1960,42 +2020,75 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   filter: grayscale(100%) contrast(1.05);
 }
 
-@media (min-width: 861px) {
-  .sidebar.collapsed {
-    width: 72px !important;
-    min-width: 72px !important;
-    padding: 14px 10px 12px 10px;
-    overflow: hidden;
+.sidebar.collapsed {
+  width: 72px !important;
+  min-width: 72px !important;
+  padding: 14px 10px 12px 10px;
+  overflow: hidden;
+}
+.sidebar.collapsed .sidebar-brand-title,
+.sidebar.collapsed .new-chat-btn-text,
+.sidebar.collapsed .sidebar-section-label,
+.sidebar.collapsed .chat-list,
+.sidebar.collapsed .project-card,
+.sidebar.collapsed .sidebar-footnote,
+.sidebar.collapsed .side-action span {
+  display: none !important;
+}
+.sidebar.collapsed .sidebar-brand-logo { display: block; }
+.sidebar.collapsed .sidebar-top-row { flex-direction: column; justify-content: center; align-items: center; gap: 10px; }
+.sidebar.collapsed .sidebar-brand { justify-content: center; width: 100%; }
+.sidebar.collapsed .sidebar-top-actions { display: flex; justify-content: center; width: 100%; }
+.sidebar.collapsed .new-chat-btn {
+  width: 42px;
+  min-width: 42px;
+  padding: 0;
+  justify-content: center;
+  margin-left: auto;
+  margin-right: auto;
+}
+.sidebar.collapsed .sidebar-top { padding-bottom: 12px; }
+.sidebar.collapsed .sidebar-bottom { align-items: center; }
+.sidebar.collapsed .side-action {
+  width: 42px;
+  min-width: 42px;
+  padding: 0;
+  justify-content: center;
+}
+
+@media (max-width: 860px) {
+  .sidebar.open {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: min(292px, calc(100vw - 40px)) !important;
+    min-width: 0 !important;
+    padding: 16px 14px 14px 14px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    transform: none !important;
+    box-shadow: 20px 0 50px rgba(0,0,0,0.45) !important;
+    background: rgba(10, 10, 10, 0.97) !important;
+    z-index: 60 !important;
   }
-  .sidebar.collapsed .sidebar-brand-title,
-  .sidebar.collapsed .new-chat-btn-text,
-  .sidebar.collapsed .sidebar-section-label,
-  .sidebar.collapsed .chat-list,
-  .sidebar.collapsed .project-card,
-  .sidebar.collapsed .sidebar-footnote,
-  .sidebar.collapsed .side-action span {
-    display: none !important;
-  }
-  .sidebar.collapsed .sidebar-brand-logo { display: block; }
-  .sidebar.collapsed .sidebar-top-row { flex-direction: column; justify-content: center; align-items: center; gap: 10px; }
-  .sidebar.collapsed .sidebar-brand { justify-content: center; width: 100%; }
-  .sidebar.collapsed .sidebar-top-actions { display: flex; justify-content: center; width: 100%; }
-  .sidebar.collapsed .new-chat-btn {
-    width: 42px;
-    min-width: 42px;
-    padding: 0;
-    justify-content: center;
-    margin-left: auto;
-    margin-right: auto;
-  }
-  .sidebar.collapsed .sidebar-top { padding-bottom: 12px; }
-  .sidebar.collapsed .sidebar-bottom { align-items: center; }
-  .sidebar.collapsed .side-action {
-    width: 42px;
-    min-width: 42px;
-    padding: 0;
-    justify-content: center;
-  }
+  .sidebar.open .sidebar-brand-title,
+  .sidebar.open .new-chat-btn-text,
+  .sidebar.open .sidebar-section-label,
+  .sidebar.open .chat-list,
+  .sidebar.open .project-card,
+  .sidebar.open .sidebar-footnote,
+  .sidebar.open .side-action span { display: revert !important; }
+  .sidebar.open .chat-list { display: flex !important; }
+  .sidebar.open .project-card { display: block !important; }
+  .sidebar.open .sidebar-section-label { display: flex !important; }
+  .sidebar.open .sidebar-top-row { flex-direction: row !important; justify-content: space-between !important; align-items: flex-start !important; gap: 0 !important; }
+  .sidebar.open .sidebar-brand { justify-content: flex-start !important; width: auto !important; }
+  .sidebar.open .sidebar-top-actions { width: auto !important; }
+  .sidebar.open .new-chat-btn { width: 100% !important; min-width: 0 !important; padding: 11px 12px !important; justify-content: flex-start !important; margin-left: 0 !important; margin-right: 0 !important; }
+  .sidebar.open .sidebar-top { padding-bottom: 14px !important; }
+  .sidebar.open .sidebar-bottom { align-items: stretch !important; }
+  .sidebar.open .side-action { width: 100% !important; min-width: 0 !important; padding: 9px 10px !important; justify-content: flex-start !important; }
 }
 
 /* Assistant vs user visual distinction */
