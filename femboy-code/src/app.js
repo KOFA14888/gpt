@@ -381,6 +381,7 @@
     settingTemp: $('settingTemp'),
     settingSystem: $('settingSystem'),
     settingUiScale: $('settingUiScale'),
+    settingSnow: $('settingSnow'),
     uiScaleValue: $('uiScaleValue'),
     tempValue: $('tempValue'),
     btnToggleKey: $('btnToggleKey'),
@@ -970,6 +971,9 @@
           state.modelWindows = parsed.modelWindows;
           state.modelMeta = Object.assign({}, ...Object.values(parsed.modelWindows));
         }
+        if (typeof parsed.snowEnabled === 'boolean') {
+          state.snowEnabled = parsed.snowEnabled;
+        }
         if (Number.isFinite(Number(parsed.sidebarWidth))) {
           state.sidebarWidth = Math.min(420, Math.max(200, Number(parsed.sidebarWidth)));
         }
@@ -1018,7 +1022,8 @@
       activeBgIndex: state.activeBgIndex,
       sidebarCollapsed: state.sidebarCollapsed,
       sidebarWidth: state.sidebarWidth,
-      modelWindows: state.modelWindows || {}
+      modelWindows: state.modelWindows || {},
+      snowEnabled: state.snowEnabled !== false
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -2919,9 +2924,13 @@
   // Snapshot of settings taken when the modal opens, so Cancel really reverts
   // everything the modal changed (provider keys, remembered models, ...).
   let _settingsSnapshot = null;
+  // Snow is state, not a styled setting, so it needs its own snapshot: the
+  // toggle applies live when checked and Cancel has to undo it.
+  let _settingsSnow = null;
 
   function openSettings() {
     _settingsSnapshot = JSON.parse(JSON.stringify(state.settings || {}));
+    _settingsSnow = state.snowEnabled !== false;
     populateProviderSelect();
     const providerId = state.settings.provider || detectProviderFromSettings(state.settings);
     populateProviderStrip(providerId);
@@ -2935,6 +2944,7 @@
     dom.settingTemp.value = String(state.settings.temperature ?? 0.7);
     dom.settingSystem.value = state.settings.systemPrompt || '';
     if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
+    if (dom.settingSnow) dom.settingSnow.checked = state.snowEnabled !== false;
     syncTempLabel();
     syncUiScaleLabel();
     selectProvider(providerId, { applyPreset: false });
@@ -2967,7 +2977,9 @@
       // Cancel: roll back provider/model/key bookkeeping mutated while open.
       state.settings = normalizeSettings(_settingsSnapshot);
       applySettingsToUI();
+      if (_settingsSnow !== null) setSnowEnabled(_settingsSnow);
     }
+    _settingsSnow = null;
     _settingsSnapshot = null;
 
     // Revert live-previewed UI scale when closing without saving
@@ -3039,6 +3051,12 @@
       }
     };
 
+    // Snow is a state flag rather than a styled setting: it starts/stops the
+    // canvas right away, and Cancel must be able to put it back.
+    const snowBefore = state.snowEnabled !== false;
+    const snowNext = dom.settingSnow ? !!dom.settingSnow.checked : snowBefore;
+    if (snowNext !== snowBefore) setSnowEnabled(snowNext);
+
     saveStore();
     state.availableModels = [];
     state.availableModelsProviderId = provider.id;
@@ -3059,6 +3077,8 @@
     });
     if (!resetOk.ok) return;
     state.settings = { ...DEFAULT_SETTINGS, modelByProvider: {}, apiKeyByProvider: {} };
+    // "Сбросить" should give back a working app, snow included.
+    if (state.snowEnabled === false) setSnowEnabled(true);
     state.availableModels = [];
     state.availableModelsProviderId = null;
     saveStore();
@@ -5696,75 +5716,217 @@
     return '';
   }
 
+  // Snow is a small 2D simulation, not a particle spray:
+  //  * flakes fall and, when they reach the ground, add to the depth map so the
+  //    bottom of the window slowly fills up with a real snowdrift;
+  //  * the drift is rendered as a smooth curve, so it looks like snow and not
+  //    like a bar chart;
+  //  * dragging the mouse through it shovels snow aside (depth is pushed left
+  //    and right of the cursor) and flings flakes into the air;
+  //  * the layer can be turned off in settings at any time.
   let _snow = null;
+
+  const SNOW_COLUMNS = 96;      // depth map resolution, independent of width
+  const SNOW_MAX_DEPTH = 40;    // px of snow a single spot can hold
+  const SNOW_MIN_WIDTH = 420;   // narrower than this, snow is pointless
+
   function initSnow() {
-    const mode = winterMode();
-    if (!mode || !state.snowEnabled) return;
     const canvas = dom.snowCanvas;
-    if (!canvas) return;
+    if (!canvas) return null;
+
+    // Tear down a previous instance so toggling never stacks loops.
+    if (_snow && typeof _snow.destroy === 'function') {
+      try { _snow.destroy(); } catch {}
+      _snow = null;
+    }
+
+    const enabled = state.snowEnabled !== false;
+    const mode = winterMode();
+    if (!enabled || !mode) {
+      document.body.classList.remove('snow-on');
+      return null;
+    }
     document.body.classList.add('snow-on');
 
     const ctx = canvas.getContext('2d', { alpha: true });
-    if (!ctx) return;
+    if (!ctx) return null;
 
+    const reduceMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     let w = window.innerWidth;
     let h = window.innerHeight;
     const flakes = [];
+    const snow = new Float32Array(SNOW_COLUMNS);   // target depth per column
+    const shown = new Float32Array(SNOW_COLUMNS);  // eased depth per column
     let raf = 0;
     let running = false;
     let lastTime = 0;
     let targetCount = 0;
+    let sedimentTimer = 0;
 
-    const computeTarget = () => Math.min(180, Math.max(40, Math.round((w * h) / 15000)));
+    const computeTarget = () => {
+      const base = Math.round((w * h) / 14000);
+      return Math.min(reduceMotion ? 60 : 170, Math.max(40, base));
+    };
 
     function makeFlake(y) {
       return {
         x: Math.random() * w,
-        y,
-        r: 1 + Math.random() * 2.1,
-        vy: 14 + Math.random() * 26,
-        vx: -6 + Math.random() * 12,
+        y: typeof y === 'number' ? y : Math.random() * h,
+        r: 1 + Math.random() * 1.9,
+        vy: 40 + Math.random() * 70,
+        vx: -5 + Math.random() * 10,
         sway: Math.random() * Math.PI * 2,
-        swaySpeed: 0.4 + Math.random() * 0.9,
-        alpha: 0.35 + Math.random() * 0.5,
-        tossUntil: 0,
-        vy0: 0
+        swaySpeed: 0.35 + Math.random() * 0.85,
+        alpha: 0.4 + Math.random() * 0.5,
+        kicked: 0,     // remaining "thrown in the air" time, seconds
+        kvx: 0,
+        kvy: 0
       };
     }
 
     function resize() {
       w = window.innerWidth;
       h = window.innerHeight;
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
       // Resizing the backing store resets the transform.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       targetCount = computeTarget();
-      // Keep the *count* stable: never drop flakes on resize, just add/trim.
-      while (flakes.length < targetCount) flakes.push(makeFlake(Math.random() * h));
+      while (flakes.length < targetCount) flakes.push(makeFlake());
       if (flakes.length > targetCount) flakes.length = targetCount;
+      for (let i = 0; i < flakes.length; i++) {
+        if (flakes[i].x > w) flakes[i].x = Math.random() * w;
+        if (flakes[i].y > h) flakes[i].y = Math.random() * h;
+      }
     }
 
-    const pointer = { x: -999, y: -999, vx: 0, vy: 0, active: false };
-    function onMove(e) {
-      pointer.vx = e.clientX - pointer.x;
-      pointer.vy = e.clientY - pointer.y;
+    // Height of the drift at a given x (px).
+    function depthAt(x) {
+      if (!SNOW_COLUMNS) return 0;
+      const idx = Math.min(SNOW_COLUMNS - 1, Math.max(0, Math.floor((x / Math.max(1, w)) * SNOW_COLUMNS)));
+      return snow[idx];
+    }
+
+    // Add/remove snow at a point, spreading it over a couple of columns so the
+    // drift has soft shoulders instead of spikes.
+    function addSnow(x, amount) {
+      const center = Math.floor((x / Math.max(1, w)) * SNOW_COLUMNS);
+      for (let d = -1; d <= 1; d++) {
+        const i = center + d;
+        if (i < 0 || i >= SNOW_COLUMNS) continue;
+        const weight = d === 0 ? 1 : 0.45;
+        snow[i] = Math.min(SNOW_MAX_DEPTH, snow[i] + amount * weight);
+      }
+    }
+
+    function maxDepth() {
+      let m = 0;
+      for (let i = 0; i < SNOW_COLUMNS; i++) if (snow[i] > m) m = snow[i];
+      return m;
+    }
+
+    // Right-click (or a very fast swipe) clears the drift.
+    function clearSnow(x) {
+      if (typeof x === 'number') {
+        // Only shovel away what is near the cursor.
+        const radius = 90;
+        for (let i = 0; i < SNOW_COLUMNS; i++) {
+          const cx = ((i + 0.5) / SNOW_COLUMNS) * w;
+          if (Math.abs(cx - x) < radius) snow[i] *= 0.15;
+        }
+      } else {
+        snow.fill(0);
+      }
+    }
+
+    // --- pointer: shovel through the drift ---------------------------------
+    const pointer = { x: -999, y: -999, active: false, overUi: false };
+    let shovelling = false;
+
+    function shovelAt(x, dt, power = 1) {
+      const groundTop = h - maxDepth();
+      if (!y0InsideDrift(x)) return;
+      const cols = SNOW_COLUMNS;
+      const center = Math.floor((x / Math.max(1, w)) * cols);
+      for (let i = 0; i < cols; i++) {
+        const dist = Math.abs(i - center);
+        if (dist > 5) continue;
+        const take = Math.min(snow[i], (1 - dist / 6) * 85 * power * dt);
+        if (take <= 0) continue;
+        snow[i] -= take;
+        // Push the snow outwards instead of letting it evaporate: the hole you
+        // dig gets banks on both sides, like a real shovel.
+        const side = i < center ? -1 : 1;
+        const target = center + side * (3 + Math.floor(Math.random() * 3));
+        if (target >= 0 && target < cols) {
+          snow[target] = Math.min(SNOW_MAX_DEPTH, snow[target] + take * 0.8);
+        }
+      }
+      // Kick flakes up so the shovelling is visible even on a thin layer.
+      if (Math.random() < 0.35) {
+        for (let i = 0; i < flakes.length; i += 1) {
+          const f = flakes[i];
+          if (Math.abs(f.x - x) < 60 && f.y > groundTop - 120) {
+            f.kicked = 0.5 + Math.random() * 0.6;
+            f.kvx = (Math.random() < 0.5 ? -1 : 1) * (70 + Math.random() * 130);
+            f.kvy = -(120 + Math.random() * 150);
+            break;
+          }
+        }
+      }
+    }
+
+    // Simple hit test against the drift surface.
+    function y0InsideDrift(x) {
+      return pointer.y > h - depthAt(x) - 10;
+    }
+
+    function onPointerDown(e) {
+      if (e.button === 2) return; // handled on contextmenu
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       pointer.active = true;
+      shovelling = true;
     }
-    function onLeave() { pointer.active = false; pointer.x = pointer.y = -999; }
+    function onPointerMove(e) {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+      // Brushing on hover should not fight with the composer, the sidebar or a
+      // dialog: only the empty stretch of the window shovels snow by itself.
+      const t = e.target;
+      pointer.overUi = !!(t && t.closest && t.closest(
+        'button, input, textarea, select, a, label, .composer, .modal, .sidebar, .toast-stack, .session-panel, .ctx-menu'
+      ));
+    }
+    function onPointerUp() { shovelling = false; }
+    function onPointerLeave() {
+      pointer.active = false;
+      shovelling = false;
+      pointer.x = pointer.y = -999;
+    }
+    function onContextMenu(e) {
+      // Right-click inside the drift shovels it away; everywhere else the app
+      // keeps its normal context-menu behaviour.
+      if (depthAt(e.clientX) < 2 && depthAt(e.clientX - 40) < 2) return;
+      clearSnow(e.clientX);
+      e.preventDefault();
+    }
 
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerleave', onLeave, { passive: true });
-    window.addEventListener('blur', onLeave);
+    // The canvas stays click-through on purpose: shovelling listens on window
+    // (bubble phase), so the drift can be grabbed without the overlay swallowing
+    // clicks meant for the app behind it.
 
-    let bound = false;
-    function onResize() { bound = true; resize(); }
-    window.addEventListener('resize', onResize);
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    window.addEventListener('blur', onPointerLeave);
+    window.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('resize', resize);
 
-    // --- fireworks (Jan 1st) ---
+    // --- fireworks (Jan 1st) ----------------------------------------------
     const rockets = [];
     const sparks = [];
     function launchFirework() {
@@ -5786,53 +5948,96 @@
       }
     }
 
+    function drawDrift() {
+      // Ease towards the target depth so chunks do not pop.
+      for (let i = 0; i < SNOW_COLUMNS; i++) shown[i] += (snow[i] - shown[i]) * 0.18;
+
+      let top = 0;
+      for (let i = 0; i < SNOW_COLUMNS; i++) if (shown[i] > top) top = shown[i];
+      if (top < 0.4) return;
+
+      const stepX = w / (SNOW_COLUMNS - 1);
+      ctx.beginPath();
+      ctx.moveTo(-2, h + 2);
+      for (let i = 0; i < SNOW_COLUMNS; i++) {
+        const x = i * stepX;
+        const y = h - shown[i];
+        if (i === 0) ctx.lineTo(x, y);
+        else {
+          const px = (i - 1) * stepX;
+          const py = h - shown[i - 1];
+          const cx = (px + x) / 2;
+          ctx.quadraticCurveTo(px, py, cx, (py + y) / 2);
+          ctx.quadraticCurveTo(x, y, x, y);
+        }
+      }
+      ctx.lineTo(w + 2, h + 2);
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(0, h - top, 0, h);
+      grad.addColorStop(0, 'rgba(255,255,255,0.92)');
+      grad.addColorStop(0.55, 'rgba(240,246,255,0.78)');
+      grad.addColorStop(1, 'rgba(214,228,248,0.62)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
     function step(t) {
       if (!running) return;
       const dt = Math.min(0.05, (t - (lastTime || t)) / 1000);
       lastTime = t;
       ctx.clearRect(0, 0, w, h);
 
-      pointer.vx *= 0.86;
-      pointer.vy *= 0.86;
-      const speed = Math.min(2.2, Math.hypot(pointer.vx, pointer.vy) / 26);
+      if (pointer.active) {
+        if (shovelling) {
+          shovelAt(pointer.x, dt, 1);
+        } else if (!pointer.overUi && y0InsideDrift(pointer.x)) {
+          // Hovering the pile also brushes it, just more gently than a drag.
+          shovelAt(pointer.x, dt, 0.3);
+        }
+      }
 
       ctx.fillStyle = '#ffffff';
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
-        f.sway += f.swaySpeed * dt;
-        let vx = f.vx + Math.sin(f.sway) * 12;
-        let vy = f.vy;
+        if (f.kicked > 0) {
+          f.kicked -= dt;
+          f.kvx *= 0.985;
+          f.kvy += 620 * dt;
+          f.x += f.kvx * dt;
+          f.y += f.kvy * dt;
+        } else {
+          f.sway += f.swaySpeed * dt;
+          f.x += (f.vx + Math.sin(f.sway) * 14) * dt;
+          f.y += f.vy * dt;
+        }
 
-        if (pointer.active && speed > 0.2) {
+        // Wind from a fast mouse swipe.
+        if (pointer.active) {
           const dx = f.x - pointer.x;
           const dy = f.y - pointer.y;
-          const dist2 = dx * dx + dy * dy;
-          if (dist2 < 13000 && dist2 > 0.01) {
-            const dist = Math.sqrt(dist2);
-            const push = (1 - dist / 114) * speed * 26;
-            vx += (dx / dist) * push;
-            vy += (dy / dist) * push * 0.55;
-            // Some flakes get tossed up and bounce back down, others just fall.
-            if (f.tossUntil < t) {
-              f.tossUntil = t + 700 + Math.random() * 900;
-              f.vy0 = -40 - Math.random() * 70;
-            }
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 9000 && d2 > 1) {
+            const d = Math.sqrt(d2);
+            const push = (1 - d / 95) * 60;
+            f.x += (dx / d) * push * dt * 4;
+            f.y += (dy / d) * push * dt * 1.5;
           }
         }
-        if (f.tossUntil > t) {
-          const k = (f.tossUntil - t) / 1000;
-          vy = f.vy0 * k;
-          f.vy0 *= 0.985;
-        }
 
-        f.x += vx * dt;
-        f.y += vy * dt;
-
-        // Recycle instead of spawning: density stays constant forever.
-        if (f.y > h + 10) { f.y = -10; f.x = Math.random() * w; f.tossUntil = 0; f.vy0 = 0; }
-        if (f.y < -40) { f.y = -10; f.tossUntil = 0; }
         if (f.x < -12) f.x = w + 10;
         else if (f.x > w + 12) f.x = -10;
+
+        // Landing: deposit into the drift, then start over above the window.
+        const ground = h - depthAt(f.x);
+        if (f.y >= ground) {
+          addSnow(f.x, 1.1 + f.r * 0.2);
+          f.y = -8;
+          f.x = Math.random() * w;
+          f.kicked = 0;
+          f.kvy = f.kvx = 0;
+        }
+        if (f.y < -30) { f.y = -8; }
 
         ctx.globalAlpha = f.alpha;
         ctx.beginPath();
@@ -5841,7 +6046,27 @@
       }
       ctx.globalAlpha = 1;
 
-      if (mode === 'newyear') {
+      // Snow accumulates a little on its own so the drift reads as "growing",
+      // even before flakes land all the way across the window.
+      sedimentTimer += dt;
+      if (sedimentTimer > 0.2) {
+        sedimentTimer = 0;
+        // The drift rises everywhere, with a bit of per-column jitter, so it
+        // reads as snow piling up (~1.5 px/s) instead of a lump that appears in
+        // one random place. Landed flakes add bumps on top of this.
+        const holdX = pointer.active && shovelling ? pointer.x : -999;
+        for (let i = 0; i < SNOW_COLUMNS; i++) {
+          if (snow[i] >= SNOW_MAX_DEPTH) continue;
+          // Don't immediately re-bury the spot the user is digging in.
+          const cx = ((i + 0.5) / SNOW_COLUMNS) * w;
+          if (Math.abs(cx - holdX) < 70) continue;
+          snow[i] = Math.min(SNOW_MAX_DEPTH, snow[i] + 0.18 + Math.random() * 0.24);
+        }
+      }
+
+      drawDrift();
+
+      if (mode === 'newyear' && !reduceMotion) {
         if (Math.random() < 0.004) launchFirework();
         for (let i = rockets.length - 1; i >= 0; i--) {
           const r = rockets[i];
@@ -5882,18 +6107,37 @@
       cancelAnimationFrame(raf);
     }
 
-    // Only stop when the window is truly hidden. Modals used to stop the loop
-    // through a MutationObserver and, because the close transition leaves the
-    // `open` class off for a frame, snow froze for good. Snow now simply draws
-    // on top of dialogs instead of pausing.
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) stop();
-      else start();
-    });
+    // Only pause while the window is genuinely hidden; dialogs used to be able
+    // to leave the loop stopped for good.
+    const onVisibility = () => { if (document.hidden) stop(); else start(); };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    function destroy() {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointerleave', onPointerLeave);
+      window.removeEventListener('blur', onPointerLeave);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('contextmenu', onContextMenu);
+      document.body.classList.remove('snow-on');
+      ctx.clearRect(0, 0, w, h);
+    }
 
     resize();
-    start();
-    _snow = { stop, start, resize };
+    if (w >= SNOW_MIN_WIDTH) start();
+    _snow = { stop, start, resize, destroy, clear: () => clearSnow() };
+    return _snow;
+  }
+
+  // Toggle from settings: tears the layer down or builds it back up.
+  function setSnowEnabled(on) {
+    state.snowEnabled = !!on;
+    if (state.snowEnabled) initSnow();
+    else if (_snow?.destroy) { _snow.destroy(); _snow = null; }
+    saveStore();
   }
 
   // --------------------------------------------------
@@ -5901,6 +6145,11 @@
   // EVENT BINDING & INIT
   // --------------------------------------------------
   function bindEvents() {
+    // Snow can be switched off for good (and switched back on) from settings.
+    if (dom.settingSnow) {
+      dom.settingSnow.addEventListener('change', () => setSnowEnabled(dom.settingSnow.checked));
+    }
+
     // Window controls
     dom.btnMinimize.addEventListener('click', () => window.femboy?.window?.minimize());
     dom.btnMaximize.addEventListener('click', () => window.femboy?.window?.maximize());
