@@ -11,7 +11,7 @@
   const VFS_KEY = 'femboy_code_vfs_v1';
   // Keep the web/Android adapter version in one obvious constant (the desktop
   // build reads package.json instead).
-  const APP_VERSION = '1.3.20-android-test';
+  const APP_VERSION = '1.3.21-android-test';
 
   function safeJsonParse(s, fallback) {
     try { return JSON.parse(s); } catch { return fallback; }

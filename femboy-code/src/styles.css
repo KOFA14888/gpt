@@ -3535,12 +3535,14 @@ body.answer-ready-pulse .chat-center { animation: answerReadyPulse 900ms ease-ou
 
 /* --- Snow (only in the New Year window; canvas is inert otherwise) ----- */
 .snow-canvas {
-  position: fixed;
+  position: absolute;   /* inside .app: never wider than the window frame */
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 8000;   /* above modals: the flakes keep falling over dialogs */
+  /* Snow is scenery: it lives behind the app chrome. Every overlay (modals,
+     menus, popups, toasts) paints above it. */
+  z-index: 0;
   display: none;
 }
 body.snow-on .snow-canvas { display: block; }
@@ -4072,3 +4074,27 @@ body.is-maximized .sidebar-resizer { display: none; }
 /* Clicking the flake canvas must never block the app: shovelling is bound on
    window, so the overlay itself stays transparent to the pointer. */
 .snow-canvas { pointer-events: none; }
+
+/* --- Snow layering -------------------------------------------------------
+   The canvas is a child of .app now, so it can neither spill past the window
+   frame nor climb over dialogs. The app content is drawn on top of it, and so
+   is every overlay. Only the snow toggle can change the order. */
+.app > .snow-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: transparent;
+}
+/* Everything else in the frame paints above the snow. */
+.app > .shell,
+.app > .titlebar { position: relative; z-index: 1; }
+.app > .modal-overlay,
+.app > .search-popup-overlay { position: fixed; }
+.app > .modal-overlay { z-index: 900; }
+.app > .search-popup-overlay { z-index: 905; }
+.modal-overlay.open ~ .snow-canvas { opacity: 0.35; }
+.modal-overlay, .search-popup-overlay { backdrop-filter: none; }
+/* Dialogs must not be see-through: while one is open the snow behind it stays
+   out of the way instead of poking through the panel. */
+.modal, .search-popup, .confirm-modal, .session-panel, .ctx-menu { position: relative; z-index: 1; }
