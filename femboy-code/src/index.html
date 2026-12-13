@@ -271,6 +271,11 @@
           <h2 class="modal-title" id="settingsTitle">Подключение</h2>
           <p class="modal-subtitle">Выбери провайдера, вставь ключ и модель.</p>
         </div>
+        <button class="icon-btn modal-close" id="btnCloseSettings" type="button" aria-label="Закрыть настройки">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
 
       <div class="modal-body">
@@ -312,7 +317,7 @@
                 <div class="model-picker-list" id="settingsModelList"></div>
               </div>
             </div>
-            <input type="text" class="field-input" id="settingModel" placeholder="gpt-4o-mini" />
+            <input type="text" class="field-input" id="settingModel" placeholder="gpt-4o-mini" aria-label="Идентификатор модели" />
             <span class="field-hint" id="modelHint">Выбери модель из списка или впиши вручную.</span>
           </div>
 
@@ -366,6 +371,7 @@
       <div class="modal-footer">
         <button class="btn-secondary" id="btnResetSettings" type="button">Сбросить</button>
         <div class="modal-footer-right">
+          <button class="btn-secondary" id="btnTestConnection" type="button">Проверить</button>
           <button class="btn-secondary" id="btnCancelSettings" type="button">Отмена</button>
           <button class="btn-primary" id="btnSaveSettings" type="button">Сохранить</button>
         </div>

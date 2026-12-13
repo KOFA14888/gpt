@@ -400,6 +400,7 @@
     btnCancelSettings: $('btnCancelSettings'),
     btnSaveSettings: $('btnSaveSettings'),
     btnResetSettings: $('btnResetSettings'),
+    btnTestConnection: $('btnTestConnection'),
     welcomeOpenSettings: $('welcomeOpenSettings'),
     welcomeOpenSettingsLink: $('welcomeOpenSettingsLink'),
     settingProvider: $('settingProvider'),
@@ -585,7 +586,7 @@
     const provider = getProviderById(merged.provider);
     if (!merged.baseUrl) merged.baseUrl = provider.baseUrl || DEFAULT_SETTINGS.baseUrl;
     if (!merged.model) merged.model = provider.defaultModel || DEFAULT_SETTINGS.model;
-    merged.temperature = Math.min(2, Math.max(0, Number(merged.temperature)));
+    merged.temperature = Math.min(1.5, Math.max(0, Number(merged.temperature)));
     if (!Number.isFinite(merged.temperature)) merged.temperature = DEFAULT_SETTINGS.temperature;
     const uiScale = Number(merged.uiScale);
     merged.uiScale = Number.isFinite(uiScale) ? Math.min(1.3, Math.max(0.8, uiScale)) : 1;
@@ -1806,14 +1807,16 @@
     const isCustom = providerId === 'custom';
     const modelField = document.getElementById('modelField');
     if (modelField) modelField.classList.toggle('custom-provider', isCustom);
-    dom.settingModel.style.display = isCustom ? '' : 'none';
-    dom.settingModelSelect.style.display = isCustom ? 'none' : '';
+    // The manual model input is always available: the picker list may be
+    // incomplete or the provider may not support /models at all.
+    dom.settingModel.style.display = '';
+    dom.settingModelSelect.style.display = '';
     dom.btnLoadModels.style.display = '';
     if (isCustom) {
       dom.modelHint.textContent = 'Для кастомного провайдера укажи модель вручную.';
       dom.settingModel.placeholder = 'model-name';
     } else {
-      dom.modelHint.textContent = 'Модели загружаются через API провайдера...';
+      dom.modelHint.textContent = 'Модели загружаются через API провайдера. Можно вписать вручную.';
       // show loading placeholder while fetch happens
       if (dom.settingModelSelect.options.length <= 1) {
         dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей... —</option>';
@@ -1986,12 +1989,17 @@
     else closeSettingsModelMenu();
   }
 
+  // Snapshot of settings taken when the modal opens, so Cancel really reverts
+  // everything the modal changed (provider keys, remembered models, ...).
+  let _settingsSnapshot = null;
+
   function openSettings() {
+    _settingsSnapshot = JSON.parse(JSON.stringify(state.settings || {}));
     populateProviderSelect();
     const providerId = state.settings.provider || detectProviderFromSettings(state.settings);
     populateProviderStrip(providerId);
 
-    const providerKey = state.settings.apiKeyByProvider?.[providerId] || state.settings.apiKey || '';
+    const providerKey = state.settings.apiKeyByProvider?.[providerId] || '';
 
     dom.settingProvider.value = providerId;
     dom.settingBaseUrl.value = state.settings.baseUrl || '';
@@ -2021,15 +2029,25 @@
     }
   }
 
-  function closeSettings() {
+  function closeSettings({ keepChanges = false, restoreFocus = true } = {}) {
     dom.settingsModal.classList.remove('open');
     closeSettingsProviderMenu();
     closeSettingsModelMenu();
+
+    if (!keepChanges && _settingsSnapshot) {
+      // Cancel: roll back provider/model/key bookkeeping mutated while open.
+      state.settings = normalizeSettings(_settingsSnapshot);
+      applySettingsToUI();
+    }
+    _settingsSnapshot = null;
+
     // Revert live-previewed UI scale when closing without saving
     if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
     syncUiScaleLabel();
     applyUiScale(state.settings.uiScale ?? 1, { immediate: true });
+    if (restoreFocus) dom.btnOpenSettings?.focus({ preventScroll: true });
   }
+
 
   function syncTempLabel() {
     const n = Number(dom.settingTemp.value);
@@ -2069,7 +2087,7 @@
     const baseUrl = dom.settingBaseUrl.value.trim().replace(/\/+$/, '');
     const apiKey = dom.settingApiKey.value.trim();
     const model = dom.settingModel.value.trim() || provider.defaultModel || DEFAULT_SETTINGS.model;
-    const temperature = Math.min(2, Math.max(0, parseFloat(dom.settingTemp.value)));
+    const temperature = Math.min(1.5, Math.max(0, parseFloat(dom.settingTemp.value)));
     const systemPrompt = dom.settingSystem.value.trim() || DEFAULT_SETTINGS.systemPrompt;
     const uiScale = Math.min(1.3, Math.max(0.8, parseFloat(dom.settingUiScale?.value || String(state.settings.uiScale ?? 1)) || (state.settings.uiScale ?? 1)));
 
@@ -2096,9 +2114,66 @@
     state.availableModels = [...(provider.models || [])];
     state.availableModelsProviderId = provider.id;
     applySettingsToUI();
-    closeSettings();
+    closeSettings({ keepChanges: true });
     showToast('Настройки сохранены');
     refreshModelsForCurrentProvider({ silent: true }).catch(() => {});
+  }
+
+  // One-click sanity check: can we actually reach the provider with the key
+  // and see the configured model in its list?
+  async function testConnection() {
+    const providerId = dom.settingProvider.value || 'custom';
+    const provider = getProviderById(providerId);
+    const baseUrl = (dom.settingBaseUrl.value.trim() || provider.baseUrl || '').replace(/\/+$/, '');
+    const apiKey = dom.settingApiKey.value.trim();
+    const model = dom.settingModel.value.trim();
+    const btn = dom.btnTestConnection;
+    const hint = dom.modelHint;
+    const originalLabel = btn ? btn.textContent : '';
+
+    if (!baseUrl) { showToast('Укажи Base URL'); return; }
+    if (!apiKey && providerId !== 'ollama' && providerId !== 'lmstudio') {
+      showToast('Сначала вставь API-ключ');
+      return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Проверяю...'; }
+    if (hint) hint.textContent = 'Проверяю подключение...';
+    try {
+      const result = await window.femboy.models.list({
+        provider: provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
+        baseUrl,
+        apiKey
+      });
+      const models = Array.isArray(result?.models) ? result.models : [];
+      if (!models.length) {
+        if (hint) hint.textContent = 'Подключение работает, но провайдер не вернул список моделей.';
+        showToast('Связь есть, модели не найдены');
+        return;
+      }
+      const known = models.some(m => m === model);
+      if (hint) {
+        hint.textContent = model
+          ? (known
+            ? `Подключение работает. Модель «${model}» доступна (всего ${models.length}).`
+            : `Подключение работает, но модели «${model}» нет в списке (всего ${models.length}). Проверь имя.`)
+          : `Подключение работает. Доступно моделей: ${models.length}. Выбери модель.`;
+      }
+      showToast(known || !model ? 'Подключение работает' : 'Модель не найдена в списке');
+      if (models.length) {
+        state.availableModels = [...new Set([...(provider.models || []), ...models])].sort((a, b) => a.localeCompare(b));
+        state.availableModelsProviderId = providerId;
+        setModelSuggestions(providerId, state.availableModels);
+        syncModelSelectToInput();
+        syncSettingsModelPicker();
+      }
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      if (hint) hint.textContent = `Не удалось подключиться: ${msg}`;
+      showToast('Подключение не удалось');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = originalLabel || 'Проверить'; }
+    }
   }
 
   function resetSettings() {
@@ -4453,6 +4528,7 @@
     dom.btnCancelSettings.addEventListener('click', closeSettings);
     dom.btnSaveSettings.addEventListener('click', saveSettingsFromForm);
     dom.btnResetSettings.addEventListener('click', resetSettings);
+    if (dom.btnTestConnection) dom.btnTestConnection.addEventListener('click', testConnection);
 
     // Close modal on overlay click
     dom.settingsModal.addEventListener('click', (e) => {
@@ -4595,10 +4671,17 @@
     }
 
     // Auto-reload models when baseUrl/apiKey change (debounced)
-    const debouncedAutoLoad = debounce(() => {
+    // Only auto-refresh the model list when the key looks complete and the
+    // user has paused typing, instead of firing a request per keystroke.
+    const maybeAutoLoadModels = () => {
       const providerId = dom.settingProvider.value || 'custom';
-      if (providerId !== 'custom') loadModelsFromProvider({ silent: true });
-    }, 700);
+      if (providerId === 'custom') return;
+      const local = providerId === 'ollama' || providerId === 'lmstudio';
+      const key = dom.settingApiKey.value.trim();
+      if (!local && key.length < 16) return;
+      loadModelsFromProvider({ silent: true });
+    };
+    const debouncedAutoLoad = debounce(maybeAutoLoadModels, 1200);
     dom.settingBaseUrl.addEventListener('input', debouncedAutoLoad);
     dom.settingApiKey.addEventListener('input', debouncedAutoLoad);
 

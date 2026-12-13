@@ -1435,7 +1435,9 @@ body.is-maximized .titlebar-right {
 .modal {
   width: min(760px, 100%);
   max-height: min(86vh, 860px);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-radius: 20px;
   border: 1px solid rgba(255,255,255,0.13);
   background: #141414;
@@ -1477,7 +1479,19 @@ body.is-maximized .titlebar-right {
   line-height: 1.7;
 }
 .modal-close { margin-top: 2px; }
-.modal-body { padding: 18px 24px 8px 24px; }
+/* Only the body scrolls, so the header (with the close button) and the
+   footer (with Save/Cancel) always stay reachable. */
+.modal-body {
+  padding: 18px 24px 8px 24px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.modal-footer {
+  flex: 0 0 auto;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: #141414;
+}
 .modal-overlay.open .provider-strip { animation: fieldIn 260ms ease-out both; }
 .modal-overlay.open .form-grid { animation: fieldIn 300ms ease-out both; }
 .modal-overlay.open .field-full { animation: fieldIn 340ms ease-out both; }
