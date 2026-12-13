@@ -955,6 +955,37 @@ body.is-maximized .titlebar-right {
   background: #1a1212;
 }
 
+/* Reply-level actions under an assistant message */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.message:hover .message-actions,
+.message:focus-within .message-actions { opacity: 1; }
+@media (hover: none) { .message-actions { opacity: 1; } }
+.message-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: #9a9a9a;
+  font-size: 11px;
+  font-weight: 600;
+  background: transparent;
+}
+.message-action-btn:hover {
+  color: #f0f0f0;
+  background: rgba(255,255,255,0.07);
+  border-color: rgba(255,255,255,0.1);
+}
+.message-action-btn.copied { color: #d6ffd9; }
+
 /* Typing */
 .typing-indicator {
   display: inline-flex;

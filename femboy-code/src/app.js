@@ -1122,6 +1122,9 @@
     const parts = s.split('/').filter(Boolean);
     return parts[parts.length - 1] || s;
   }
+  function fileIconInline() {
+    return '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0"><path d="M7 3h7l5 5v13H7V3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+  }
   function fileIconSvg() {
     return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="vertical-align:-2px;flex-shrink:0"><path d="M7 3h7l5 5v13H7V3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   }
@@ -1337,7 +1340,7 @@
       }
       const files = atts.filter(a => a && a.kind === 'text');
       if (files.length > 0) {
-        html += '<div class="msg-file-badges">' + files.map(a => `<span class="msg-file-badge">📎 ${escapeHtml(a.name || 'file')}</span>`).join('') + '</div>';
+        html += '<div class="msg-file-badges">' + files.map(a => `<span class="msg-file-badge">${fileIconInline()}<span>${escapeHtml(a.name || 'file')}</span></span>`).join('') + '</div>';
       }
       bubble.innerHTML = html;
     } else {
@@ -1372,6 +1375,32 @@
 
     body.appendChild(meta);
     body.appendChild(bubble);
+
+    // Reply-level actions (assistant only, not while streaming).
+    if (msg.role === 'assistant' && !msg.pending && msg.content) {
+      const actions = document.createElement('div');
+      actions.className = 'message-actions';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'message-action-btn';
+      copyBtn.title = 'Скопировать ответ';
+      copyBtn.setAttribute('aria-label', 'Скопировать ответ');
+      copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/></svg><span>Копировать</span>';
+      copyBtn.addEventListener('click', async () => {
+        const ok = await copyToClipboard(msg.content || '');
+        const label = copyBtn.querySelector('span');
+        if (!ok) { showToast('Не удалось скопировать'); return; }
+        copyBtn.classList.add('copied');
+        if (label) label.textContent = 'Скопировано';
+        setTimeout(() => {
+          copyBtn.classList.remove('copied');
+          if (label) label.textContent = 'Копировать';
+        }, 1400);
+      });
+      actions.appendChild(copyBtn);
+      body.appendChild(actions);
+    }
+
     el.appendChild(body);
     return el;
   }
@@ -1569,6 +1598,11 @@
   function openChat(chatId) {
     const chat = state.chats.find(c => c.id === chatId);
     if (!chat) return;
+    if (state.attachments && state.attachments.length) {
+      // Draft attachments belong to the chat they were added in.
+      state.attachments = [];
+      renderAttachments();
+    }
     state.activeChatId = chatId;
     saveStore();
     renderChatList();
@@ -2477,6 +2511,9 @@
     return m ? m[1] : '';
   }
 
+  const MAX_ATTACHMENTS = 10;
+  const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
   async function onFilesSelected(e) {
     const files = Array.from((e.target && e.target.files) || e.files || []);
     if (e.target) e.target.value = '';
@@ -2484,6 +2521,14 @@
     if (files.length === 0) return;
 
     for (const file of files) {
+      if (state.attachments.length >= MAX_ATTACHMENTS) {
+        showToast(`Максимум ${MAX_ATTACHMENTS} вложений на сообщение`);
+        break;
+      }
+      if ((file.size || 0) > MAX_ATTACHMENT_BYTES) {
+        showToast(`«${file.name}» больше 25 МБ — пропущен`);
+        continue;
+      }
       try {
         if (isImageFile(file)) {
           const dataUrl = await readFileAsDataURL(file);
@@ -2603,6 +2648,7 @@
     const hasImages = attachments.some(a => a.kind === 'image');
     const textParts = [];
     const trimmed = String(text || '').trim();
+    const displayContent = trimmed || (hasImages ? 'Что на изображении?' : '');
     if (trimmed) textParts.push(trimmed);
 
     // Include text file contents inline
@@ -2615,7 +2661,9 @@
     const finalText = textParts.join('\n').trim() || (hasImages ? 'Что на изображении?' : '');
 
     if (!hasImages) {
-      return { content: finalText, displayContent: finalText, attachmentsMeta: attachments.map(a => ({ kind: a.kind, name: a.name })) };
+      // `content` carries the inlined file text for the model, `displayContent`
+      // is what the user bubble shows (kept short, files are listed as chips).
+      return { content: finalText, displayContent, attachmentsMeta: attachments.map(a => ({ kind: a.kind, name: a.name })) };
     }
 
     // OpenAI-style multimodal content; main.js converts for Anthropic.
@@ -2626,7 +2674,7 @@
         image_url: { url: img.dataUrl }
       });
     }
-    return { content: parts, displayContent: finalText, attachmentsMeta: attachments.map(a => ({ kind: a.kind, name: a.name, dataUrl: a.kind === 'image' ? a.dataUrl : undefined })) };
+    return { content: parts, displayContent, attachmentsMeta: attachments.map(a => ({ kind: a.kind, name: a.name, dataUrl: a.kind === 'image' ? a.dataUrl : undefined })) };
   }
 
   // --------------------------------------------------
@@ -4394,9 +4442,8 @@
   function handleComposerKeydown(e) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!state.isGenerating) {
-        sendCurrentMessage();
-      }
+      // Enter always does something sensible: send, or stop while streaming.
+      sendCurrentMessage();
     }
   }
 
@@ -4594,6 +4641,10 @@
         return;
       }
       if (e.key === 'Escape') {
+        if (state.isGenerating) {
+          sendCurrentMessage(); // acts as stop while generating
+          return;
+        }
         if (dom.searchPopup.classList.contains('open')) {
           closeSearchPopup();
           return;
