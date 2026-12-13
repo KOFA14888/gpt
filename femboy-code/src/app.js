@@ -637,7 +637,8 @@
         if (Array.isArray(parsed.chats)) {
           state.chats = parsed.chats.filter(c => c && typeof c === 'object' && c.id).map(c => ({
             ...c,
-            projectId: typeof c.projectId === 'string' ? c.projectId : ''
+            projectId: typeof c.projectId === 'string' ? c.projectId : '',
+            messages: (Array.isArray(c.messages) ? c.messages : []).map(m => restoreMessageContent(m))
           }));
         }
         if (typeof parsed.activeChatId === 'string') {
@@ -658,43 +659,68 @@
     }
   }
 
+  // Images used to be persisted twice (once inside multimodal `content`, once in
+  // `attachments[].dataUrl`), which blew the 5 MB localStorage quota. Keep a
+  // single copy: the attachment thumbnail. Old chats get the same treatment.
+  function serializeChats(chats) {
+    return (chats || []).map(c => ({
+      ...c,
+      messages: (c.messages || []).map(m => {
+        if (!Array.isArray(m.content)) return m;
+        const textParts = m.content.filter(p => p && p.type === 'text').map(p => p.text || '');
+        return { ...m, content: textParts.join('\n').trim() || '[вложение]' };
+      })
+    }));
+  }
+
+  // Chat text is stored flat; rebuild the multimodal payload for messages that
+  // still have saved image previews so vision keeps working after a reload.
+  function restoreMessageContent(msg) {
+    if (!msg || typeof msg !== 'object') return msg;
+    if (Array.isArray(msg.content)) return msg;
+    const imgs = Array.isArray(msg.attachments)
+      ? msg.attachments.filter(a => a && a.kind === 'image' && a.dataUrl)
+      : [];
+    if (!imgs.length) return msg;
+    const parts = [{ type: 'text', text: String(msg.content || '') }];
+    for (const img of imgs) parts.push({ type: 'image_url', image_url: { url: img.dataUrl } });
+    return { ...msg, content: parts };
+  }
+
   function saveStore() {
+    const payload = {
+      settings: state.settings,
+      chats: serializeChats(state.chats),
+      projects: state.projects,
+      activeProjectId: state.activeProjectId,
+      activeChatId: state.activeChatId,
+      mode: state.mode,
+      activeBgIndex: state.activeBgIndex,
+      sidebarCollapsed: state.sidebarCollapsed
+    };
     try {
-      const payload = {
-        settings: state.settings,
-        chats: state.chats,
-        projects: state.projects,
-        activeProjectId: state.activeProjectId,
-        activeChatId: state.activeChatId,
-        mode: state.mode,
-        activeBgIndex: state.activeBgIndex,
-        sidebarCollapsed: state.sidebarCollapsed
-      };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      return;
     } catch (e) {
       console.warn('Failed to save store:', e);
-      // If quota exceeded because of image attachments, retry without image data urls
-      try {
-        const safeChats = (state.chats || []).map(c => ({
-          ...c,
-          messages: (c.messages || []).map(m => ({
-            ...m,
-            attachments: Array.isArray(m.attachments) ? m.attachments.map(a => ({ kind: a.kind, name: a.name })) : m.attachments
-          }))
-        }));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          settings: state.settings,
-          chats: safeChats,
-          projects: state.projects,
-          activeProjectId: state.activeProjectId,
-          activeChatId: state.activeChatId,
-          mode: state.mode,
-          activeBgIndex: state.activeBgIndex,
-          sidebarCollapsed: state.sidebarCollapsed
-        }));
-      } catch (e2) {
-        console.warn('Failed to save store (fallback):', e2);
-      }
+    }
+    // Still too big: drop image previews (they are re-attachable), never the
+    // user's text, and tell the user what happened instead of failing silently.
+    try {
+      const slimChats = payload.chats.map(c => ({
+        ...c,
+        messages: (c.messages || []).map(m => ({
+          ...m,
+          attachments: Array.isArray(m.attachments)
+            ? m.attachments.map(a => ({ kind: a.kind, name: a.name }))
+            : m.attachments
+        }))
+      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...payload, chats: slimChats }));
+      showToast('История почти заполнена: превью картинок не сохранены', 4000);
+    } catch (e2) {
+      console.warn('Failed to save store (fallback):', e2);
+      showToast('Не удалось сохранить историю: мало места', 4000);
     }
   }
 
@@ -4941,10 +4967,10 @@
     document.addEventListener('drop', (e) => {
       e.preventDefault();
       const files = Array.from(e.dataTransfer?.files || []);
-      if (files.length > 0) {
-        // simulate file input selection
-        onFilesSelected({ target: { files } });
-      }
+      if (files.length === 0) return;
+      // Dropping onto a modal/overlay must not silently attach files.
+      if (e.target.closest?.('.modal-overlay.open, .search-popup-overlay.open, .update-banner:not(.hidden)')) return;
+      onFilesSelected({ target: { files } });
     });
   }
 
