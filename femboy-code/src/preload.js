@@ -38,7 +38,8 @@ contextBridge.exposeInMainWorld('femboy', {
     writeFile: (payload) => ipcRenderer.invoke('fs:writeFile', payload),
     editFile: (payload) => ipcRenderer.invoke('fs:editFile', payload),
     search: (payload) => ipcRenderer.invoke('fs:search', payload),
-    runCommand: (payload) => ipcRenderer.invoke('fs:runCommand', payload)
+    runCommand: (payload) => ipcRenderer.invoke('fs:runCommand', payload),
+    remove: (payload) => ipcRenderer.invoke('fs:remove', payload)
   },
   updates: {
     check: () => ipcRenderer.invoke('updates:check'),

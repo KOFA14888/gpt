@@ -269,6 +269,9 @@
     attachments: [],
     availableModels: [],
     modelsError: '',
+    modelMeta: {},           // modelId -> { context }
+    modelWindows: {},        // providerId -> { modelId: context }
+    soundsEnabled: true,
     collapsedProjects: {},   // projectId -> true
     snowEnabled: true,
     sidebarWidth: 0
@@ -336,6 +339,14 @@
     settingsProviderMenu: $('settingsProviderMenu'),
     settingsProviderList: $('settingsProviderList'),
     modelCustomField: $('modelCustomField'),
+    modelContextWindow: $('modelContextWindow'),
+    btnApplyCustomModel: $('btnApplyCustomModel'),
+    settingContextTokens: $('settingContextTokens'),
+    contextTokensLabel: $('contextTokensLabel'),
+    btnContextAuto: $('btnContextAuto'),
+    contextHint: $('contextHint'),
+    projectFolderName: $('projectFolderName'),
+    projectFolderPath: $('projectFolderPath'),
     btnProjectPicker: $('btnProjectPicker'),
     projectPickerMenu: $('projectPickerMenu'),
     projectPickerList: $('projectPickerList'),
@@ -497,10 +508,17 @@
     return stack;
   }
 
-  function showToast(message, duration = 2200, action = null) {
+  // Two levels: `showToast` is the notification channel (model finished,
+  // errors — top right, chime) and `showHintToast` is quiet inline feedback.
+  function showHintToast(message, duration = 1800, action = null) {
+    return showToast(message, duration, action, 'hint');
+  }
+
+  function showToast(message, duration = 2200, action = null, level = 'notice') {
     const stack = ensureToastStack();
+    if (!stack) return null;
     const toast = document.createElement('div');
-    toast.className = 'toast';
+    toast.className = 'toast toast-' + level;
     toast.setAttribute('role', 'status');
 
     const icon = document.createElement('span');
@@ -529,6 +547,7 @@
     // Keep at most 4 visible so the queue never covers the chat.
     while (stack.children.length > 4) stack.removeChild(stack.firstChild);
 
+    stack.classList.toggle('raised', document.body.classList.contains('is-maximized'));
     requestAnimationFrame(() => toast.classList.add('show'));
     const timer = setTimeout(() => dismissToast(toast), duration);
     toast.addEventListener('mouseenter', () => clearTimeout(timer), { once: true });
@@ -688,10 +707,51 @@
     return `${m} мин`;
   }
 
+  // Context window priority: the provider's own metadata for the selected
+  // model -> a manual override -> a per-model static table.
+  function modelContextWindow(modelId = state.settings.model) {
+    const id = String(modelId || '').trim();
+    if (!id) return 0;
+    const providerId = state.settings.provider || detectProviderFromSettings(state.settings);
+    const fromApi = state.modelWindows?.[providerId]?.[id];
+    if (Number(fromApi) > 0) return Number(fromApi);
+    const fromMeta = state.modelMeta?.[id];
+    if (Number(fromMeta) > 0) return Number(fromMeta);
+    return 0;
+  }
+
+  // Fallback table used only when the API doesn't publish a window.
+  const CONTEXT_FALLBACK = [
+    [/^deepseek.*reason/i, 131072],
+    [/deepseek/i, 1048576],
+    [/gemini-2\.5-pro/i, 1048576],
+    [/gemini-2\.5-flash/i, 1048576],
+    [/gemini-2\.0-flash/i, 1048576],
+    [/gemini-1\.5/i, 1048576],
+    [/claude/i, 200000],
+    [/gpt-4\.1/i, 1047576],
+    [/gpt-4o/i, 128000],
+    [/^o1|^o3|^o4/i, 200000],
+    [/gpt-3\.5/i, 16385],
+    [/llama-?3\.3/i, 131072],
+    [/mistral-large/i, 131072],
+    [/grok-3/i, 131072],
+    [/sonar/i, 127072],
+    [/nvidia|nemotron/i, 131072]
+  ];
+
+  function fallbackContextWindow(modelId) {
+    const id = String(modelId || '');
+    for (const [re, n] of CONTEXT_FALLBACK) if (re.test(id)) return n;
+    return 0;
+  }
+
   function chatContextWindow() {
-    const configured = Number(state.settings?.contextTokens);
-    if (Number.isFinite(configured) && configured > 0) return Math.min(configured, 2_000_000);
-    return 128000;
+    const manual = Number(state.settings?.contextTokens);
+    if (Number.isFinite(manual) && manual > 0) return Math.min(manual, 2_000_000);
+    const fromModel = modelContextWindow();
+    if (fromModel) return fromModel;
+    return fallbackContextWindow(state.settings.model) || 128000;
   }
 
   function updateSessionPanel() {
@@ -749,11 +809,30 @@
     `;
   }
 
+  function positionSessionPanel() {
+    const btn = dom.btnSessionStats;
+    const panel = dom.sessionPanel;
+    if (!btn || !panel) return;
+    const r = btn.getBoundingClientRect();
+    const width = panel.offsetWidth || 330;
+    const height = panel.offsetHeight || 320;
+    // Right-aligned to the stats button, opening upwards from it.
+    let left = r.right - width;
+    left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
+    let top = r.top - height - 10;
+    if (top < 12) top = Math.min(window.innerHeight - height - 12, r.bottom + 10);
+    panel.style.left = left + 'px';
+    panel.style.top = Math.max(12, top) + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+  }
+
   function toggleSessionPanel(force) {
     if (!dom.sessionPanel) return;
     const show = typeof force === 'boolean' ? force : dom.sessionPanel.classList.contains('hidden');
     if (show) {
       dom.sessionPanel.classList.remove('hidden', 'is-closing');
+      positionSessionPanel();
     } else {
       hideWithAnimation(dom.sessionPanel, 'is-closing', 130);
     }
@@ -887,6 +966,10 @@
         if (typeof parsed.sidebarCollapsed === 'boolean') {
           state.sidebarCollapsed = parsed.sidebarCollapsed;
         }
+        if (parsed.modelWindows && typeof parsed.modelWindows === 'object') {
+          state.modelWindows = parsed.modelWindows;
+          state.modelMeta = Object.assign({}, ...Object.values(parsed.modelWindows));
+        }
         if (Number.isFinite(Number(parsed.sidebarWidth))) {
           state.sidebarWidth = Math.min(420, Math.max(200, Number(parsed.sidebarWidth)));
         }
@@ -934,7 +1017,8 @@
       mode: state.mode,
       activeBgIndex: state.activeBgIndex,
       sidebarCollapsed: state.sidebarCollapsed,
-      sidebarWidth: state.sidebarWidth
+      sidebarWidth: state.sidebarWidth,
+      modelWindows: state.modelWindows || {}
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -955,10 +1039,10 @@
         }))
       }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...payload, chats: slimChats }));
-      showToast('История почти заполнена: превью картинок не сохранены', 4000);
+      showHintToast('История почти заполнена: превью картинок не сохранены', 4000);
     } catch (e2) {
       console.warn('Failed to save store (fallback):', e2);
-      showToast('Не удалось сохранить историю: мало места', 4000);
+      showHintToast('Не удалось сохранить историю: мало места', 4000);
     }
   }
 
@@ -1558,27 +1642,28 @@
   function renderToolEvents(events) {
     const list = Array.isArray(events) ? events : [];
     if (!list.length) return '';
+    // Chip row like v1.3.14: one line per action, collapsible, and the box is
+    // only drawn for the shell/code blocks (file chips, terminal, diff).
     const items = list.map(ev => {
       const status = ev.status || 'done';
-      // "готово" is redundant noise: a finished card simply stops spinning.
-      // Only failures keep a word, and finished cards show their duration.
-      const statusText = status === 'running'
-        ? '<span class="tool-spinner" aria-hidden="true"></span>'
-        : (status === 'error' ? 'ошибка' : '');
       const label = escapeHtml(ev.label || toolActionLabel(ev.name, ev.args || {}));
       const detailHtml = renderToolDetailHtml(ev);
-      const openAttr = '';
       const idAttr = ev.id ? ` data-tool-id="${escapeHtml(ev.id)}"` : '';
       const ms = Number(ev.durationMs) || 0;
       const dur = ms > 0 ? `<span class="tool-event-time">${ms < 1000 ? ms + ' мс' : (ms / 1000).toFixed(1) + ' с'}</span>` : '';
+      const statusMark = status === 'running'
+        ? '<span class="tool-spinner" aria-hidden="true"></span>'
+        : (status === 'error'
+            ? '<span class="tool-event-error-mark" aria-hidden="true">!</span>'
+            : '<span class="tool-event-done-mark" aria-hidden="true"></span>');
       return `
-        <details class="tool-event tool-event-${escapeHtml(status)}"${idAttr}${openAttr}>
+        <details class="tool-event tool-event-${escapeHtml(status)}"${idAttr}>
           <summary class="tool-event-summary">
+            <span class="tool-event-chevron" aria-hidden="true"></span>
             <span class="tool-event-icon" aria-hidden="true">${toolEventIcon(ev.name)}</span>
             <span class="tool-event-label">${label}</span>
             ${dur}
-            <span class="tool-event-status">${statusText}</span>
-            <span class="tool-event-chevron" aria-hidden="true"></span>
+            ${statusMark}
           </summary>
           <div class="tool-event-detail">${detailHtml}</div>
         </details>
@@ -1587,31 +1672,43 @@
     return `<div class="tool-events">${items}</div>`;
   }
 
-  // Questions render as a popup anchored to the bottom of the chat (like a
-  // wizard): one question at a time, and after answering, the next one slides
-  // in. Answering the last one submits the whole set.
+  // Questions live inline in the conversation: while unanswered they are a small
+  // card at the exact place the agent asked, and once answered they collapse into
+  // a compact "question -> answer" list. Nothing is sticky or pinned.
   function renderQuestionBlock(q) {
     if (!q) return '';
     const questions = Array.isArray(q.questions) ? q.questions : [];
     const answered = !!q.answered;
     const title = escapeHtml(q.title || 'Вопросы');
+    const answers = (q.answers && typeof q.answers === 'object') ? q.answers : {};
     const drafts = (state.questionDrafts && state.questionDrafts[q.id]) || {};
 
-    // First unanswered question is the one on screen (the wizard may also have
-    // advanced manually via `_step`).
-    let currentIndex = 0;
-    if (!answered) {
-      const idx = questions.findIndex(item => {
+    if (answered) {
+      const rows = questions.map(item => {
         const qid = String(item.id || '');
-        return !(drafts[qid] || (q.answers && q.answers[qid]));
-      });
-      currentIndex = idx === -1 ? 0 : idx;
-      if (Number.isInteger(q._step) && questions[q._step]) currentIndex = q._step;
+        const answer = answers[qid];
+        if (!answer) return '';
+        return `<div class="qa-row">
+            <span class="qa-q">${escapeHtml(item.question || item.text || 'Вопрос')}</span>
+            <span class="qa-arrow" aria-hidden="true">→</span>
+            <span class="qa-a">${escapeHtml(String(answer))}</span>
+          </div>`;
+      }).join('');
+      return `<div class="question-block question-answered-block" data-question-block="${escapeHtml(q.id)}">
+          <span class="qa-title">Ответил на вопросы</span>
+          ${rows || '<div class="qa-row"><span class="qa-a">Без ответа</span></div>'}
+        </div>`;
     }
+
+    // First unanswered question is the one on screen (wizard step).
+    let currentIndex = 0;
+    const idx = questions.findIndex(item => !drafts[String(item.id || '')]);
+    currentIndex = idx === -1 ? 0 : idx;
+    if (Number.isInteger(q._step) && questions[q._step]) currentIndex = q._step;
 
     const dots = questions.length > 1
       ? `<div class="question-dots" aria-hidden="true">${questions.map((_, i) =>
-          `<span class="question-dot${i === currentIndex ? ' active' : ''}${answered ? ' done' : ''}"></span>`).join('')}</div>`
+          `<span class="question-dot${i === currentIndex ? ' active' : ''}"></span>`).join('')}</div>`
       : '';
 
     const item = questions[currentIndex] || null;
@@ -1626,46 +1723,33 @@
         const label = escapeHtml(opt.label || opt.text || String(opt));
         const isRec = rec && (rec === oid || rec === String(oi) || rec === opt.label || rec === opt.text);
         const labelOfOpt = opt.label || opt.text || oid;
-        const selected = answered && q.answers
-          ? q.answers[qid] === labelOfOpt
-          : drafts[qid] === labelOfOpt;
+        const selected = drafts[qid] === labelOfOpt;
         const cls = `question-option${isRec ? ' recommended' : ''}${selected ? ' selected' : ''}`;
         const recBadge = isRec ? '<span class="question-rec">Рекомендую</span>' : '';
-        const disabled = answered ? ' disabled' : '';
-        return `<button type="button" class="${cls}" aria-pressed="${selected ? 'true' : 'false'}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(labelOfOpt)}"${disabled}>${label}${recBadge}</button>`;
+        return `<button type="button" class="${cls}" aria-pressed="${selected ? 'true' : 'false'}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(labelOfOpt)}">${label}${recBadge}</button>`;
       }).join('');
-      const custom = !answered ? `
-        <div class="question-custom">
-          <input type="text" class="question-custom-input" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" placeholder="Свой ответ..." />
-        </div>` : '';
-      const answerLine = answered && q.answers && q.answers[qid]
-        ? `<div class="question-answered">Ответ: ${escapeHtml(String(q.answers[qid]))}</div>`
-        : '';
       itemHtml = `
         <div class="question-item">
           <div class="question-text">${qText}</div>
           <div class="question-options">${optionsHtml || '<div class="question-empty">Нет вариантов</div>'}</div>
-          ${custom}
-          ${answerLine}
+          <div class="question-custom">
+            <input type="text" class="question-custom-input" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" placeholder="Свой ответ..." />
+          </div>
         </div>`;
     }
 
     const isLast = currentIndex >= questions.length - 1;
-    const submit = !answered
-      ? `<div class="question-actions">
-           <span class="question-step">${questions.length > 1 ? `Вопрос ${currentIndex + 1} из ${questions.length}` : ''}</span>
-           <button type="button" class="question-submit" data-question-submit="${escapeHtml(q.id)}">${isLast ? 'Ответить' : 'Далее'}</button>
-         </div>`
-      : '';
-
     return `
-      <div class="question-block question-popup${answered ? ' answered' : ''}" data-question-block="${escapeHtml(q.id)}" data-question-index="${currentIndex}">
-        <div class="question-popup-head">
-          <div class="question-title">${title}</div>
+      <div class="question-block" data-question-block="${escapeHtml(q.id)}" data-question-index="${currentIndex}">
+        <div class="question-inline-head">
+          <span class="question-title">${title}</span>
           ${dots}
         </div>
         ${itemHtml}
-        ${submit}
+        <div class="question-actions">
+          <span class="question-step">${questions.length > 1 ? `Вопрос ${currentIndex + 1} из ${questions.length}` : ''}</span>
+          <button type="button" class="question-submit" data-question-submit="${escapeHtml(q.id)}">${isLast ? 'Ответить' : 'Далее'}</button>
+        </div>
       </div>`;
   }
 
@@ -1704,6 +1788,20 @@
       html = `<div class="typing-indicator" data-fun="1" aria-label="Печатает"><div class="typing-ascii">[>      ]</div><div class="typing-phrase">думаю...</div></div>`;
     }
     return html;
+  }
+
+  function mkMessageAction(text, svgPaths, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'message-action-btn';
+    btn.title = text;
+    btn.setAttribute('aria-label', text);
+    btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">${svgPaths}</svg>`;
+    const label = document.createElement('span');
+    label.textContent = text;
+    btn.appendChild(label);
+    btn.addEventListener('click', () => onClick(btn, label));
+    return btn;
   }
 
   function createMessageElement(msg) {
@@ -1785,76 +1883,43 @@
     body.appendChild(meta);
     body.appendChild(bubble);
 
-    // User messages can be copied too (people re-use their own prompts).
     if (msg.role === 'user') {
+      // "Откат и изменить": everything after this message is dropped and its
+      // text goes back into the composer — that is what people expect when they
+      // realize a prompt was wrong.
       const actions = document.createElement('div');
       actions.className = 'message-actions message-actions-user';
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'message-action-btn';
-      copyBtn.title = 'Скопировать сообщение';
-      copyBtn.setAttribute('aria-label', 'Скопировать сообщение');
-      copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/></svg><span>Копировать</span>';
-      copyBtn.addEventListener('click', async () => {
+
+      const copyBtn = mkMessageAction('Копировать', '<rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/>', async (btn, label) => {
         const src = typeof msg.displayContent === 'string' ? msg.displayContent : String(msg.content || '');
         const ok = await copyToClipboard(src);
-        const label = copyBtn.querySelector('span');
-        if (!ok) { showToast('Не удалось скопировать'); return; }
-        copyBtn.classList.add('copied');
+        if (!ok) { showHintToast('Не удалось скопировать'); return; }
+        btn.classList.add('copied');
         if (label) label.textContent = 'Скопировано';
-        setTimeout(() => { copyBtn.classList.remove('copied'); if (label) label.textContent = 'Копировать'; }, 1400);
-      });
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'message-action-btn';
-      editBtn.title = 'Вернуть текст в поле ввода';
-      editBtn.setAttribute('aria-label', 'Вернуть текст в поле ввода');
-      editBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4l10.2-10.2a1 1 0 0 0 0-1.4L15.6 5.8a1 1 0 0 0-1.4 0L4 16v4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Изменить</span>';
-      editBtn.addEventListener('click', () => {
-        const src = typeof msg.displayContent === 'string' ? msg.displayContent : String(msg.content || '');
-        dom.promptInput.value = src;
-        dom.promptInput.dispatchEvent(new Event('input'));
-        dom.promptInput.focus();
+        setTimeout(() => { btn.classList.remove('copied'); if (label) label.textContent = 'Копировать'; }, 1400);
       });
       actions.appendChild(copyBtn);
-      actions.appendChild(editBtn);
+
+      const rollbackEdit = mkMessageAction('Откат и изменить', '<path d="M9 7H5v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 11a7 7 0 1 1 1.4 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>', () => {
+        rollbackToMessage(msg.id, { edit: true });
+      });
+      actions.appendChild(rollbackEdit);
+
       body.appendChild(actions);
     }
 
-    // Reply-level actions (assistant only, not while streaming).
+    // Assistant replies: copy only (rollback belongs to the user's message).
     if (msg.role === 'assistant' && !msg.pending && msg.content) {
       const actions = document.createElement('div');
       actions.className = 'message-actions';
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'message-action-btn';
-      copyBtn.title = 'Скопировать ответ';
-      copyBtn.setAttribute('aria-label', 'Скопировать ответ');
-      copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/></svg><span>Копировать</span>';
-      copyBtn.addEventListener('click', async () => {
+      const copyBtn = mkMessageAction('Копировать', '<rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/>', async (btn, label) => {
         const ok = await copyToClipboard(msg.content || '');
-        const label = copyBtn.querySelector('span');
-        if (!ok) { showToast('Не удалось скопировать'); return; }
-        copyBtn.classList.add('copied');
+        if (!ok) { showHintToast('Не удалось скопировать'); return; }
+        btn.classList.add('copied');
         if (label) label.textContent = 'Скопировано';
-        setTimeout(() => {
-          copyBtn.classList.remove('copied');
-          if (label) label.textContent = 'Копировать';
-        }, 1400);
+        setTimeout(() => { btn.classList.remove('copied'); if (label) label.textContent = 'Копировать'; }, 1400);
       });
       actions.appendChild(copyBtn);
-
-      // Rollback: cut the conversation back to before this answer and
-      // optionally undo the file edits the agent made while producing it.
-      const rollbackBtn = document.createElement('button');
-      rollbackBtn.type = 'button';
-      rollbackBtn.className = 'message-action-btn';
-      rollbackBtn.title = 'Откатить чат до этого ответа';
-      rollbackBtn.setAttribute('aria-label', 'Откатить чат до этого ответа');
-      rollbackBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 7H5v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 11a7 7 0 1 1 1.4 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Откатить</span>';
-      rollbackBtn.addEventListener('click', () => rollbackToMessage(msg.id));
-      actions.appendChild(rollbackBtn);
-
       body.appendChild(actions);
     }
 
@@ -1862,17 +1927,54 @@
     return el;
   }
 
-  // Custom "answer finished" toast (top-left, slides in with easing).
+  // --------------------------------------------------
+  // COMPLETION CHIME (WebAudio, no bundled asset)
+  // --------------------------------------------------
+  // Two short sine notes with an exponential tail. Short, quiet and clearly not
+  // the Windows notification sound.
+  function playDoneSound(kind = 'done') {
+    if (state.settings?.soundsEnabled === false) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!playDoneSound._ctx) playDoneSound._ctx = new Ctx();
+      const ctx = playDoneSound._ctx;
+      if (ctx.state === 'suspended') ctx.resume();
+      const now = ctx.currentTime;
+      const notes = kind === 'error' ? [392, 294] : [660, 990];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = now + i * 0.11;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(kind === 'error' ? 0.08 : 0.11, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.26);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.3);
+      });
+    } catch { /* audio is a nicety, never break the app */ }
+  }
+
+  // The only "the model is done" notification: top-right, above everything.
   function notifyAnswerReady(msg) {
     const model = state.settings.model || 'модель';
     const tools = Array.isArray(msg?.toolEvents) ? msg.toolEvents.length : 0;
     const seconds = msg?.reasoningMs ? Math.round(msg.reasoningMs / 1000) : 0;
     const bits = [model];
-    if (seconds) bits.push(`думала ${seconds} с`);
+    if (seconds) bits.push(`${seconds} с на размышление`);
     if (tools) bits.push(`${tools} ${plural(tools, 'действие', 'действия', 'действий')}`);
     document.body.classList.add('answer-ready-pulse');
     setTimeout(() => document.body.classList.remove('answer-ready-pulse'), 900);
-    showToast(`Готово · ${bits.join(' · ')}`, 3200);
+    showToast(`Модель закончила · ${bits.join(' · ')}`, 3600);
+    playDoneSound('done');
+  }
+
+  function notifyError(text) {
+    showToast(text, 5000, null, 'error');
+    playDoneSound('error');
   }
 
   function stopReasoningInterpolator(bubble) {
@@ -2114,15 +2216,17 @@
         name: ev.name,
         path: ev.args.path,
         oldText: ev.name === 'edit_file' ? (ev.args.oldText ?? '') : '',
-        newText: ev.args.newText ?? ev.args.content ?? ''
+        newText: ev.args.newText ?? ev.args.content ?? '',
+        // write_file against a path that did not exist: undo = delete.
+        created: ev.name === 'write_file' && !!(ev.result && ev.result.ok && ev.result.created)
       }));
   }
 
   // Undo file changes made while producing `msg` (reverse order, best effort).
-  async function revertToolFileChanges(msg) {
-    const changes = lastFileToolEvents(msg);
+  async function revertToolFileChanges(changeList, projectPathOverride = '') {
+    const changes = Array.isArray(changeList) ? changeList : lastFileToolEvents(changeList);
     if (!changes.length) return { reverted: 0, failed: 0 };
-    const projectPath = getActiveProjectPath();
+    const projectPath = projectPathOverride || getActiveProjectPath();
     if (!projectPath || !window.femboy?.fs) return { reverted: 0, failed: changes.length, reason: 'no-folder' };
 
     let reverted = 0;
@@ -2130,11 +2234,15 @@
     for (const change of [...changes].reverse()) {
       try {
         if (change.name === 'write_file') {
-          // The file was created/overwritten; empty it back to the original
-          // content if it existed, otherwise leave it (we cannot know).
-          if (change.oldText) {
+          if (change.created && window.femboy.fs.remove) {
+            const res = await window.femboy.fs.remove({ projectPath, path: change.path });
+            if (res && res.ok) reverted++;
+            else failed++;
+          } else if (change.oldText) {
             await window.femboy.fs.writeFile({ projectPath, path: change.path, content: change.oldText });
             reverted++;
+          } else {
+            failed++;
           }
         } else {
           await window.femboy.fs.editFile({
@@ -2153,36 +2261,44 @@
     return { reverted, failed };
   }
 
-  async function rollbackToMessage(messageId) {
+  async function rollbackToMessage(messageId, { edit = false } = {}) {
     const chat = getActiveChat();
     if (!chat) return;
     const idx = chat.messages.findIndex(m => m.id === messageId);
     if (idx === -1) return;
 
+    const target = chat.messages[idx];
     const removed = chat.messages.slice(idx);
-    const nextUser = removed.find(m => m.role === 'user');
-    const hasFileChanges = removed.some(m => Array.isArray(m.toolEvents) && lastFileToolEvents(m).length);
-    const after = chat.messages.slice(0, idx);
-    const questionFuture = removed.some(m => Array.isArray(m.questions) && m.questions.length);
+    const produced = removed.slice(1); // everything the model made after it
+    const fileChanges = produced.flatMap(m => lastFileToolEvents(m));
+    const hasFileChanges = fileChanges.length > 0;
+    const text = typeof target.displayContent === 'string' ? target.displayContent : String(target.content || '');
+    // Rollback targets the user's own message, so that message stays in the
+    // chat; "rollback and edit" drops it and puts the text back in the composer.
+    const chatProjectPath = (state.projects || []).find(p => p.id === chat.projectId)?.path || getActiveProjectPath();
 
     const result = await openConfirm({
-      title: 'Откатить чат?',
+      title: edit ? 'Откатить и изменить?' : 'Откатить до этого сообщения?',
       text: [
-        `Будут удалены ${removed.length} ${plural(removed.length, 'сообщение', 'сообщения', 'сообщений')} — всё, начиная с этого ответа.`,
-        hasFileChanges ? 'Агент менял файлы в этом отрезке — изменения можно откатить вместе с чатом.' : '',
-        questionFuture ? 'Неотвеченные вопросы в этом отрезке будут отменены.' : ''
+        edit
+          ? 'Чат вернётся к этому сообщению, а его текст окажется в поле ввода.'
+          : 'Всё, что было после этого сообщения, будет удалено.',
+        hasFileChanges
+          ? `Модель изменила ${fileChanges.length} ${plural(fileChanges.length, 'файл', 'файла', 'файлов')} — изменения можно откатить вместе с чатом.`
+          : ''
       ].filter(Boolean).join(' '),
-      okLabel: 'Откатить',
+      okLabel: edit ? 'Откатить и вставить' : 'Откатить',
       danger: true,
       checkbox: hasFileChanges ? { label: 'Также откатить изменения файлов', checked: true } : null
     });
     if (!result.ok) return;
 
+    let revertInfo = '';
     if (result.checked && hasFileChanges) {
-      for (const m of [...removed].reverse()) {
-        await revertToolFileChanges(m);
-      }
-      showToast('Изменения файлов откачены');
+      const out = await revertToolFileChanges(fileChanges, chatProjectPath);
+      revertInfo = out.failed
+        ? `Файлы: откачено ${out.reverted}, не удалось ${out.failed}`
+        : `Файлы: откачено ${out.reverted}`;
     }
 
     if (state.isGenerating && state._streamingChat === chat) {
@@ -2193,16 +2309,20 @@
     }
     cancelPendingQuestions('aborted');
 
-    chat.messages = after;
+    chat.messages = chat.messages.slice(0, edit ? idx : idx + 1);
     chat.updatedAt = nowISO();
-    if (!chat.title || chat.title === 'Новый чат') {
-      chat.title = truncate(String(nextUser?.displayContent || nextUser?.content || '').trim() || 'Новый чат', 46);
-    }
     saveStore();
     renderChatList();
     renderActiveChat();
     updateSessionPanel();
-    showToast(`Откат на ${removed.length} ${plural(removed.length, 'сообщение', 'сообщения', 'сообщений')} назад`);
+
+    if (edit) {
+      dom.promptInput.value = text;
+      dom.promptInput.dispatchEvent(new Event('input'));
+      dom.promptInput.focus();
+      dom.promptInput.selectionStart = dom.promptInput.selectionEnd = dom.promptInput.value.length;
+    }
+    showHintToast(revertInfo || 'Откат выполнен', 2600);
   }
 
   function plural(n, one, few, many) {
@@ -2256,7 +2376,7 @@
       };
       downloadTextFile(`${base}.json`, JSON.stringify(payload, null, 2));
     }
-    showToast('Чат экспортирован');
+    showHintToast('Чат экспортирован');
   }
 
   function importChatFromFile() {
@@ -2291,7 +2411,7 @@
         saveStore();
         renderChatList();
         renderActiveChat();
-        showToast('Чат импортирован');
+        showHintToast('Чат импортирован');
       } catch (e) {
         showToast('Не удалось импортировать: ' + (e?.message || 'ошибка чтения'));
       }
@@ -2404,7 +2524,7 @@
     saveStore();
     renderChatList();
     renderActiveChat();
-    showToast('Чат очищен');
+    showHintToast('Чат очищен');
   }
 
   function updateChatTitleFromFirstMessage(chat) {
@@ -2583,17 +2703,42 @@
 
   function setModelFieldMode(providerId) {
     const isCustom = providerId === 'custom';
-    // Supported providers get their list straight from their API, so the manual
-    // ID input is only meaningful for Custom endpoints.
+    // The manual model id is a row inside the picker, visible for Custom only.
     if (dom.modelCustomField) dom.modelCustomField.classList.toggle('is-hidden', !isCustom);
     dom.modelHint.textContent = isCustom
-      ? 'Custom-провайдер: впиши ID модели вручную.'
+      ? 'Custom-провайдер: впиши ID модели в поле ниже списка.'
       : 'Модели загружаются с API провайдера по твоему ключу.';
     if (isCustom) {
       dom.settingModel.placeholder = 'model-name';
     } else if (dom.settingModelSelect.options.length <= 1) {
       dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей... —</option>';
     }
+    updateContextControls();
+  }
+
+  // Context window slider: manual override + "Авто" (provider metadata).
+  function updateContextControls() {
+    if (!dom.settingContextTokens) return;
+    const model = String(state.settings.model || '').trim();
+    const fromApi = modelContextWindow(model);
+    const manual = Number(state.settings.contextTokens) || 0;
+    const effective = chatContextWindow();
+    const auto = !manual;
+    dom.settingContextTokens.value = String(Math.min(2000000, Math.max(8000, effective)));
+    dom.settingContextTokens.disabled = auto;
+    if (dom.contextTokensLabel) {
+      dom.contextTokensLabel.textContent = auto
+        ? `${formatNumber(effective)} (авто)`
+        : `${formatNumber(effective)} (вручную)`;
+    }
+    if (dom.contextHint) {
+      dom.contextHint.textContent = fromApi
+        ? `Провайдер сообщает ${formatNumber(fromApi)} токенов для этой модели.`
+        : (manual
+            ? 'Задан вручную — будет использоваться вместо данных провайдера.'
+            : 'Провайдер не сообщил лимит: используется оценка. Нажми «Обновить список» после выбора модели.');
+    }
+    if (dom.btnContextAuto) dom.btnContextAuto.textContent = auto ? 'Авто' : 'Сбросить';
   }
 
   function selectProvider(providerId, { applyPreset = false, keepModel = false } = {}) {
@@ -2707,6 +2852,20 @@
     const q = String(dom.settingsModelSearch?.value || '').trim().toLowerCase();
     const models = getSettingsModelOptions();
     const filtered = q ? models.filter(m => m.toLowerCase().includes(q)) : models;
+
+    // Context window line: shows the number the provider published for this model.
+    if (dom.modelContextWindow) {
+      const win = modelContextWindow(current);
+      const hasApi = !!state.modelWindows?.[state.settings.provider || '']?.[current];
+      dom.modelContextWindow.classList.toggle('is-hidden', !current);
+      dom.modelContextWindow.textContent = current
+        ? `Контекстное окно: ${formatNumber(win || 0)} токенов${hasApi ? ' · из API' : (win ? ' · оценочно' : '')}`
+        : '';
+    }
+
+    // Manual id input lives inside the picker and only for Custom endpoints.
+    const isCustom = (dom.settingProvider?.value || '') === 'custom';
+    if (dom.modelCustomField) dom.modelCustomField.classList.toggle('is-hidden', !isCustom);
 
     dom.settingsModelList.innerHTML = '';
     if (!filtered.length) {
@@ -2885,7 +3044,7 @@
     state.availableModelsProviderId = provider.id;
     applySettingsToUI();
     closeSettings({ keepChanges: true });
-    showToast('Настройки сохранены');
+    showHintToast('Настройки сохранены');
     refreshModelsForCurrentProvider({ silent: true }).catch(() => {});
   }
 
@@ -2905,7 +3064,7 @@
     saveStore();
     applySettingsToUI();
     openSettings();
-    showToast('Настройки сброшены');
+    showHintToast('Настройки сброшены');
   }
 
   function getAvailableModelsForCurrentProvider() {
@@ -3029,6 +3188,23 @@
     applySettingsToUI();
   }
 
+  // Cache of `modelId -> context window` per provider, persisted so the stats
+  // panel knows the real window before the first request of a session.
+  function rememberModelWindows(providerId, meta) {
+    if (!meta || typeof meta !== 'object') return;
+    state.modelWindows = state.modelWindows || {};
+    const next = { ...(state.modelWindows[providerId] || {}) };
+    for (const [id, value] of Object.entries(meta)) {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) next[id] = Math.round(n);
+    }
+    state.modelWindows[providerId] = next;
+    state.modelMeta = { ...(state.modelMeta || {}), ...next };
+    saveStore();
+    updateContextControls();
+    updateSessionPanel();
+  }
+
   async function refreshModelsForCurrentProvider({ silent = true } = {}) {
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
 
@@ -3052,6 +3228,7 @@
         apiKey
       });
       const models = Array.isArray(result?.models) ? result.models : [];
+      rememberModelWindows(provider.id, result?.meta);
       const currentProviderId = state.settings.provider || detectProviderFromSettings(state.settings);
       if (currentProviderId !== provider.id) return;
 
@@ -3147,7 +3324,7 @@
         syncComposerModelSelect();
       }
       dom.modelHint.textContent = `Моделей в списке: ${merged.length} (загружено с API: ${models.length}).`;
-      if (!silent) showToast(`Загружено моделей: ${models.length}`);
+      if (!silent) showHintToast(`Загружено моделей: ${models.length}`);
     } catch (err) {
       console.error('Failed to load models:', err);
       const msg = (err && err.message) ? err.message : String(err);
@@ -4045,10 +4222,10 @@
         tmp.innerHTML = renderQuestionBlock(set);
         const nextEl = tmp.firstElementChild;
         if (nextEl) {
-          nextEl.classList.add('question-popup-enter');
+          nextEl.classList.add('question-step-enter');
           block.replaceWith(nextEl);
         }
-        scrollMessagesToBottom(false);
+        // No scrolling: the question stays exactly where it was asked.
       }
       return;
     }
@@ -4191,6 +4368,7 @@
           if (!assistantMsg.content) assistantMsg.content = '_Генерация остановлена._';
         } else {
           assistantMsg.content = `**Ошибка**\n\n\`${msg}\`\n\nПроверь провайдера, ключ, модель и Base URL.`;
+          notifyError('Ошибка: ' + msg.slice(0, 120));
           console.error('Agent loop failed:', err);
         }
       } finally {
@@ -4325,6 +4503,7 @@
         assistantMsg.content =
           `**Ошибка API**\n\n\`${msg}\`\n\n` +
           `Проверь провайдера, ключ, модель и Base URL.`;
+        notifyError('Ошибка API: ' + msg.slice(0, 120));
         console.error('Chat request failed:', err);
       }
     } finally {
@@ -4496,11 +4675,11 @@
 
   function cycleBackground() {
     if (!state.backgrounds.length) {
-      showToast('Фоны не найдены');
+      showHintToast('Фоны не найдены');
       return;
     }
     setBackgroundByIndex(state.activeBgIndex + 1, false);
-    showToast(`Фон ${state.activeBgIndex + 1} / ${state.backgrounds.length}`);
+    showHintToast(`Фон ${state.activeBgIndex + 1} / ${state.backgrounds.length}`);
   }
 
   async function loadBackgrounds() {
@@ -4667,24 +4846,64 @@
     return parts[parts.length - 1] || '';
   }
 
+  async function pickProjectFolderDialog() {
+    if (!window.femboy?.dialog?.pickFolder) {
+      showHintToast('Выбор папки доступен в десктопном приложении');
+      return '';
+    }
+    try {
+      return String((await window.femboy.dialog.pickFolder()) || '');
+    } catch (e) {
+      console.warn('Folder pick failed:', e);
+      return '';
+    }
+  }
+
+  // New project: no dialog window with another dialog inside — the folder
+  // chooser opens straight away and the project is created from its name.
+  async function createProjectFromFolder() {
+    const folder = await pickProjectFolderDialog();
+    if (!folder) return null;
+    const name = folderNameFromPath(folder) || 'Проект';
+    const existing = (state.projects || []).find(p => (p.path || '') === folder);
+    if (existing) {
+      setActiveProject(existing.id);
+      showHintToast(`Проект «${existing.name}» уже есть`);
+      return existing;
+    }
+    const project = { id: uid(), name, path: folder, createdAt: nowISO(), updatedAt: nowISO() };
+    state.projects.push(project);
+    state.activeProjectId = project.id;
+    saveStore();
+    renderProjectSelect();
+    renderChatList();
+    showHintToast(`Проект «${name}» создан`, 2400);
+    return project;
+  }
+
+  function renderProjectFolderRow(path) {
+    if (dom.projectFolderName) dom.projectFolderName.textContent = folderNameFromPath(path) || 'Папка не выбрана';
+    if (dom.projectFolderPath) dom.projectFolderPath.textContent = path || '';
+    if (dom.projectPath) dom.projectPath.value = path || '';
+  }
+
   function openProjectModal(projectId = null) {
     const p = projectId ? (state.projects || []).find(x => x.id === projectId) : null;
-    dom.projectModal.dataset.editingId = p ? p.id : '';
-    dom.projectModalTitle.textContent = p ? 'Настройки проекта' : 'Новый проект';
-    dom.projectPath.value = p ? (p.path || '') : '';
-    if (dom.projectPathHint) {
-      dom.projectPathHint.textContent = p
-        ? 'Название проекта — имя папки. Меняется только вместе с папкой.'
-        : 'Выбери папку: её имя станет названием проекта.';
+    if (!p) {
+      // Creating: go straight to the folder picker, no intermediate popup.
+      createProjectFromFolder();
+      return;
     }
-    dom.btnDeleteProject.style.display = p ? '' : 'none';
+    dom.projectModal.dataset.editingId = p.id;
+    dom.projectModalTitle.textContent = 'Настройки проекта';
+    renderProjectFolderRow(p.path || '');
+    if (dom.projectPathHint) {
+      dom.projectPathHint.textContent = 'Название проекта — имя папки. Чаты проекта сохраняются при смене папки.';
+    }
+    dom.btnDeleteProject.style.display = '';
     dom.projectModal.classList.add('open');
     trapFocus(dom.projectModal.querySelector('.modal'));
-    // New project: open the folder dialog right away (that is the whole form).
-    setTimeout(() => {
-      if (p) dom.btnPickProjectFolder.focus();
-      else dom.btnPickProjectFolder.click();
-    }, 60);
+    setTimeout(() => dom.btnPickProjectFolder?.focus(), 40);
   }
 
   function closeProjectModal() {
@@ -4707,7 +4926,7 @@
       }
     } else {
       if (!path) {
-        showToast('Сначала выбери папку проекта');
+        showHintToast('Сначала выбери папку проекта');
         return;
       }
       const p = {
@@ -4725,7 +4944,7 @@
     renderProjectSelect();
     renderChatList();
     closeProjectModal();
-    showToast('Проект сохранён');
+    showHintToast('Проект сохранён');
   }
 
   async function deleteProjectById(projectId) {
@@ -4748,7 +4967,7 @@
     renderProjectSelect();
     renderChatList();
     closeProjectModal();
-    showToast('Проект удалён');
+    showHintToast('Проект удалён');
   }
 
   function setActiveProject(projectId) {
@@ -5328,19 +5547,11 @@
       dom.chatSubtitle.textContent = project ? project.name : 'Готов к работе';
     }
 
-    // Plan mode silently disables file/command tools — say so when switching,
-    // otherwise the agent looks broken.
+    // No toast on mode change: it is visible in the switch itself and the
+    // notification slot is reserved for "the model finished". Only the audible
+    // hint is kept for people who rely on it.
     if (announce && prev !== state.mode) {
-      const hasProject = !!getActiveProjectPath();
-      if (state.mode === 'plan') {
-        showToast(hasProject
-          ? 'Режим Plan: только анализ и план, файлы не меняются'
-          : 'Режим Plan: анализ и обсуждение без изменений', 3000);
-      } else {
-        showToast(hasProject
-          ? 'Режим Build: можно менять файлы и запускать команды'
-          : 'Режим Build: проектные инструменты включатся, когда укажешь папку проекта', 3200);
-      }
+      // intentionally silent
     }
 
     saveStore();
@@ -5488,8 +5699,7 @@
   let _snow = null;
   function initSnow() {
     const mode = winterMode();
-    if (!mode) return;
-    if (!state.snowEnabled) return;
+    if (!mode || !state.snowEnabled) return;
     const canvas = dom.snowCanvas;
     if (!canvas) return;
     document.body.classList.add('snow-on');
@@ -5498,135 +5708,65 @@
     if (!ctx) return;
 
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    let w = 0;
-    let h = 0;
-    let flakes = [];
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    const flakes = [];
     let raf = 0;
     let running = false;
     let lastTime = 0;
+    let targetCount = 0;
 
-    const density = () => Math.min(160, Math.round((w * h) / 16000)) + 20;
-    const newFlake = (y = -10) => ({
-      x: Math.random() * w,
-      y,
-      r: 1 + Math.random() * 2.2,
-      vy: 12 + Math.random() * 26,
-      vx: -8 + Math.random() * 16,
-      sway: Math.random() * Math.PI * 2,
-      swaySpeed: 0.4 + Math.random() * 0.9,
-      alpha: 0.35 + Math.random() * 0.5,
-      // 0 = falls normally, 1 = bouncing after a cursor flick
-      bounceUntil: 0
-    });
+    const computeTarget = () => Math.min(180, Math.max(40, Math.round((w * h) / 15000)));
+
+    function makeFlake(y) {
+      return {
+        x: Math.random() * w,
+        y,
+        r: 1 + Math.random() * 2.1,
+        vy: 14 + Math.random() * 26,
+        vx: -6 + Math.random() * 12,
+        sway: Math.random() * Math.PI * 2,
+        swaySpeed: 0.4 + Math.random() * 0.9,
+        alpha: 0.35 + Math.random() * 0.5,
+        tossUntil: 0,
+        vy0: 0
+      };
+    }
 
     function resize() {
       w = window.innerWidth;
       h = window.innerHeight;
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
+      // Resizing the backing store resets the transform.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const target = density();
-      if (flakes.length > target) flakes.length = target;
-      while (flakes.length < target) flakes.push(newFlake(Math.random() * h));
+      targetCount = computeTarget();
+      // Keep the *count* stable: never drop flakes on resize, just add/trim.
+      while (flakes.length < targetCount) flakes.push(makeFlake(Math.random() * h));
+      if (flakes.length > targetCount) flakes.length = targetCount;
     }
 
-    const pointer = { x: -999, y: -999, vx: 0, vy: 0, active: false, last: 0 };
+    const pointer = { x: -999, y: -999, vx: 0, vy: 0, active: false };
     function onMove(e) {
-      const now = performance.now();
-      if (pointer.last) {
-        pointer.vx = e.clientX - pointer.x;
-        pointer.vy = e.clientY - pointer.y;
-      }
+      pointer.vx = e.clientX - pointer.x;
+      pointer.vy = e.clientY - pointer.y;
       pointer.x = e.clientX;
       pointer.y = e.clientY;
-      pointer.last = now;
       pointer.active = true;
     }
-    function onLeave() { pointer.active = false; pointer.last = 0; }
+    function onLeave() { pointer.active = false; pointer.x = pointer.y = -999; }
 
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerleave', onLeave, { passive: true });
-    window.addEventListener('resize', resize);
+    window.addEventListener('blur', onLeave);
 
-    function step(t) {
-      if (!running) return;
-      const dt = Math.min(0.05, (t - (lastTime || t)) / 1000);
-      lastTime = t;
-      ctx.clearRect(0, 0, w, h);
-      // Pointer velocity decays; otherwise the last flick would push flakes forever.
-      pointer.vx *= 0.88;
-      pointer.vy *= 0.88;
+    let bound = false;
+    function onResize() { bound = true; resize(); }
+    window.addEventListener('resize', onResize);
 
-      const speed = Math.min(2.4, Math.hypot(pointer.vx, pointer.vy) / 26);
-
-      for (let i = 0; i < flakes.length; i++) {
-        const f = flakes[i];
-        f.sway += f.swaySpeed * dt;
-        let vy = f.vy;
-        let vx = f.vx + Math.sin(f.sway) * 12;
-
-        // Cursor interaction: fling flakes away, some bounce, some fall again.
-        if (pointer.active && speed > 0.2) {
-          const dx = f.x - pointer.x;
-          const dy = f.y - pointer.y;
-          const dist2 = dx * dx + dy * dy;
-          if (dist2 < 12000) {
-            const dist = Math.sqrt(dist2) || 1;
-            const push = (1 - dist / 110) * speed * 26;
-            vx += (dx / dist) * push;
-            vy += (dy / dist) * push * 0.5;
-            f.bounceUntil = t + 900 + Math.random() * 700;
-          }
-        }
-        if (f.bounceUntil > t) {
-          vy = Math.max(-90, vy - 120 * dt); // tossed upwards for a moment
-        }
-
-        f.x += vx * dt;
-        f.y += vy * dt;
-
-        // Bounced flakes settle back into a normal fall.
-        if (f.y > h + 8) {
-          f.y = -8;
-          f.x = Math.random() * w;
-          f.bounceUntil = 0;
-        }
-        if (f.x < -12) f.x = w + 10;
-        else if (f.x > w + 12) f.x = -10;
-
-        ctx.globalAlpha = f.alpha;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      if (mode === 'newyear') {
-        if (Math.random() < 0.004) launchFirework();
-        stepFireworks(dt);
-        for (let i = 0; i < sparks.length; i++) {
-          const p = sparks[i];
-          ctx.globalAlpha = Math.max(0, p.life);
-          ctx.fillStyle = `hsl(${p.hue}, 85%, 68%)`;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#ffffff';
-        for (let i = 0; i < rockets.length; i++) {
-          const r = rockets[i];
-          ctx.fillRect(r.x - 1, r.y, 2, 5);
-        }
-      }
-
-      raf = requestAnimationFrame(step);
-    }
-
-    // --- fireworks -------------------------------------------------------
-    let rockets = [];
-    let sparks = [];
+    // --- fireworks (Jan 1st) ---
+    const rockets = [];
+    const sparks = [];
     function launchFirework() {
       if (rockets.length > 3) return;
       rockets.push({
@@ -5639,38 +5779,96 @@
       });
     }
     function boom(x, y, hue) {
-      const count = 46;
-      for (let i = 0; i < count; i++) {
-        const a = (Math.PI * 2 * i) / count + Math.random() * 0.2;
+      for (let i = 0; i < 42; i++) {
+        const a = (Math.PI * 2 * i) / 42 + Math.random() * 0.2;
         const sp = 40 + Math.random() * 110;
-        sparks.push({
-          x, y,
-          vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp,
-          life: 1,
-          hue: hue + Math.random() * 40 - 20
-        });
+        sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, hue: hue + Math.random() * 40 - 20 });
       }
     }
-    function stepFireworks(dt) {
-      for (let i = rockets.length - 1; i >= 0; i--) {
-        const r = rockets[i];
-        r.x += r.vx * dt;
-        r.y += r.vy * dt;
-        r.vy += 120 * dt;
-        if (r.y <= r.targetY) {
-          boom(r.x, r.y, r.hue);
-          rockets.splice(i, 1);
+
+    function step(t) {
+      if (!running) return;
+      const dt = Math.min(0.05, (t - (lastTime || t)) / 1000);
+      lastTime = t;
+      ctx.clearRect(0, 0, w, h);
+
+      pointer.vx *= 0.86;
+      pointer.vy *= 0.86;
+      const speed = Math.min(2.2, Math.hypot(pointer.vx, pointer.vy) / 26);
+
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        f.sway += f.swaySpeed * dt;
+        let vx = f.vx + Math.sin(f.sway) * 12;
+        let vy = f.vy;
+
+        if (pointer.active && speed > 0.2) {
+          const dx = f.x - pointer.x;
+          const dy = f.y - pointer.y;
+          const dist2 = dx * dx + dy * dy;
+          if (dist2 < 13000 && dist2 > 0.01) {
+            const dist = Math.sqrt(dist2);
+            const push = (1 - dist / 114) * speed * 26;
+            vx += (dx / dist) * push;
+            vy += (dy / dist) * push * 0.55;
+            // Some flakes get tossed up and bounce back down, others just fall.
+            if (f.tossUntil < t) {
+              f.tossUntil = t + 700 + Math.random() * 900;
+              f.vy0 = -40 - Math.random() * 70;
+            }
+          }
         }
+        if (f.tossUntil > t) {
+          const k = (f.tossUntil - t) / 1000;
+          vy = f.vy0 * k;
+          f.vy0 *= 0.985;
+        }
+
+        f.x += vx * dt;
+        f.y += vy * dt;
+
+        // Recycle instead of spawning: density stays constant forever.
+        if (f.y > h + 10) { f.y = -10; f.x = Math.random() * w; f.tossUntil = 0; f.vy0 = 0; }
+        if (f.y < -40) { f.y = -10; f.tossUntil = 0; }
+        if (f.x < -12) f.x = w + 10;
+        else if (f.x > w + 12) f.x = -10;
+
+        ctx.globalAlpha = f.alpha;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
       }
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const p = sparks[i];
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.vy += 70 * dt;
-        p.life -= dt * 0.9;
-        if (p.life <= 0) sparks.splice(i, 1);
+      ctx.globalAlpha = 1;
+
+      if (mode === 'newyear') {
+        if (Math.random() < 0.004) launchFirework();
+        for (let i = rockets.length - 1; i >= 0; i--) {
+          const r = rockets[i];
+          r.x += r.vx * dt;
+          r.y += r.vy * dt;
+          r.vy += 120 * dt;
+          if (r.y <= r.targetY) { boom(r.x, r.y, r.hue); rockets.splice(i, 1); }
+        }
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const p = sparks[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 70 * dt;
+          p.life -= dt * 0.9;
+          if (p.life <= 0) { sparks.splice(i, 1); continue; }
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = `hsl(${p.hue}, 85%, 68%)`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        for (const r of rockets) ctx.fillRect(r.x - 1, r.y, 2, 5);
       }
+
+      raf = requestAnimationFrame(step);
     }
 
     function start() {
@@ -5684,19 +5882,14 @@
       cancelAnimationFrame(raf);
     }
 
-    // Snow must not eat the CPU while the window is minimized/hidden.
+    // Only stop when the window is truly hidden. Modals used to stop the loop
+    // through a MutationObserver and, because the close transition leaves the
+    // `open` class off for a frame, snow froze for good. Snow now simply draws
+    // on top of dialogs instead of pausing.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stop();
       else start();
     });
-
-    // Modal open: pause (cheaper, and snow used to draw over dialogs).
-    const observer = new MutationObserver(() => {
-      const modalOpen = document.querySelector('.modal-overlay.open');
-      if (modalOpen) stop();
-      else if (!document.hidden) start();
-    });
-    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
     resize();
     start();
@@ -5704,6 +5897,7 @@
   }
 
   // --------------------------------------------------
+  // EVENT BINDING & INIT  // --------------------------------------------------
   // EVENT BINDING & INIT
   // --------------------------------------------------
   function bindEvents() {
@@ -5749,7 +5943,7 @@
         // Already on an empty new chat
         closeSidebarOnMobile();
         dom.promptInput.focus();
-        showToast('Уже открыт новый чат');
+        showHintToast('Уже открыт новый чат');
         return;
       }
       createChat({ activate: true });
@@ -5966,7 +6160,7 @@
     if (dom.projectSelect) dom.projectSelect.addEventListener('change', () => setActiveProject(dom.projectSelect.value));
     if (dom.btnAddProject) dom.btnAddProject.addEventListener('click', () => openProjectModal(null));
     if (dom.btnEditProject) dom.btnEditProject.addEventListener('click', () => {
-      if (!state.activeProjectId) { showToast('Сначала выбери проект'); return; }
+      if (!state.activeProjectId) { showHintToast('Сначала выбери проект'); return; }
       openProjectModal(state.activeProjectId);
     });
     if (dom.btnCloseProjectModal) dom.btnCloseProjectModal.addEventListener('click', closeProjectModal);
@@ -5977,24 +6171,21 @@
       if (id) deleteProjectById(id);
     });
     if (dom.btnPickProjectFolder) dom.btnPickProjectFolder.addEventListener('click', async () => {
-      try {
-        if (!window.femboy?.dialog?.pickFolder) {
-          showToast('Выбор папки доступен в десктопном приложении');
-          return;
-        }
-        const folder = await window.femboy.dialog.pickFolder();
-        if (folder) {
-          dom.projectPath.value = folder;
-          const name = folderNameFromPath(folder);
-          if (dom.projectPathHint && name) {
-            dom.projectPathHint.textContent = `Проект будет называться «${name}».`;
-          }
-          // Picking a folder is the whole form: save right away.
-          setTimeout(() => saveProjectFromModal(), 120);
-        }
-      } catch (e) {
-        console.warn('Folder pick failed:', e);
+      const folder = await pickProjectFolderDialog();
+      if (!folder) return;
+      const editingId = dom.projectModal.dataset.editingId || '';
+      const p = (state.projects || []).find(x => x.id === editingId);
+      if (p) {
+        p.path = folder;
+        // Renaming follows the folder, but the chats stay attached to the project.
+        p.name = folderNameFromPath(folder) || p.name;
+        p.updatedAt = nowISO();
+        saveStore();
+        renderProjectSelect();
+        renderChatList();
       }
+      renderProjectFolderRow(folder);
+      showHintToast('Папка проекта обновлена');
     });
     if (dom.projectModal) {
       dom.projectModal.addEventListener('click', (e) => {
@@ -6043,6 +6234,9 @@
     // Session stats
     if (dom.btnSessionStats) dom.btnSessionStats.addEventListener('click', () => toggleSessionPanel());
     if (dom.btnSessionPanelClose) dom.btnSessionPanelClose.addEventListener('click', () => toggleSessionPanel(false));
+    window.addEventListener('resize', () => {
+      if (!dom.sessionPanel?.classList.contains('hidden')) positionSessionPanel();
+    });
     document.addEventListener('click', (e) => {
       if (dom.sessionPanel?.classList.contains('hidden')) return;
       if (e.target.closest('#sessionPanel') || e.target.closest('#btnSessionStats')) return;
@@ -6051,6 +6245,46 @@
 
     // Paste files/images from the clipboard
     dom.promptInput?.addEventListener('paste', handlePasteEvent);
+
+    // Context window slider / auto
+    if (dom.settingContextTokens) {
+      dom.settingContextTokens.addEventListener('input', () => {
+        const v = Number(dom.settingContextTokens.value);
+        state.settings.contextTokens = v;
+        if (dom.contextTokensLabel) dom.contextTokensLabel.textContent = `${formatNumber(v)} (вручную)`;
+        updateSessionPanel();
+      });
+    }
+    if (dom.btnContextAuto) {
+      dom.btnContextAuto.addEventListener('click', () => {
+        if (state.settings.contextTokens) {
+          delete state.settings.contextTokens;
+        } else {
+          state.settings.contextTokens = chatContextWindow();
+        }
+        updateContextControls();
+        updateSessionPanel();
+      });
+    }
+
+    // Custom model id inside the picker
+    if (dom.btnApplyCustomModel) {
+      dom.btnApplyCustomModel.addEventListener('click', () => {
+        const value = String(dom.settingModel.value || '').trim();
+        if (!value) { dom.settingModel.focus(); return; }
+        dom.settingModel.value = value;
+        syncModelSelectToInput();
+        syncSettingsModelPicker();
+        closeSettingsModelMenu();
+      });
+    }
+    if (dom.settingModel) {
+      dom.settingModel.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        dom.btnApplyCustomModel?.click();
+      });
+    }
 
     // Composer
     dom.btnSend.addEventListener('click', sendCurrentMessage);

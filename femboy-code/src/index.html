@@ -332,20 +332,21 @@
               <div class="model-picker-menu hidden" id="settingsModelMenu">
                 <input type="text" class="model-picker-search" id="settingsModelSearch" placeholder="Поиск модели..." />
                 <div class="model-picker-list" id="settingsModelList"></div>
+                <div class="model-picker-custom is-hidden" id="modelCustomField">
+                  <input type="text" class="field-input" id="settingModel" placeholder="ID модели, например deepseek-chat" aria-label="Идентификатор модели" />
+                  <button type="button" class="model-picker-custom-apply" id="btnApplyCustomModel">Применить</button>
+                </div>
+                <div class="model-picker-window is-hidden" id="modelContextWindow"></div>
               </div>
-            </div>
-            <div class="field field-model-custom is-hidden" id="modelCustomField">
-              <span class="field-label">ID модели (вручную)</span>
-              <input type="text" class="field-input" id="settingModel" placeholder="model-name" aria-label="Идентификатор модели" />
             </div>
             <span class="field-hint" id="modelHint">Выбери модель из списка.</span>
           </div>
 
-          <label class="field field-span-2 provider-custom-only is-hidden" id="baseUrlField">
+          <div class="field provider-custom-only is-hidden" id="baseUrlField">
             <span class="field-label">API Base URL</span>
             <input type="text" class="field-input" id="settingBaseUrl" placeholder="https://api.openai.com/v1" />
-            <span class="field-hint">Для большинства провайдеров уже заполнено автоматически.</span>
-          </label>
+            <span class="field-hint">Для остальных провайдеров адрес уже задан.</span>
+          </div>
 
           <label class="field provider-custom-only" id="apiKeyField">
             <span class="field-label">API Key</span>
@@ -375,6 +376,19 @@
               <textarea class="field-input field-textarea" id="settingSystem" rows="4" placeholder="Ты — полезный помощник..."></textarea>
             </div>
           </details>
+        </div>
+
+        <div class="field field-full">
+          <div class="field-label-row">
+            <span class="field-label">Контекстное окно</span>
+            <span class="field-value" id="contextTokensLabel">по данным провайдера</span>
+          </div>
+          <div class="context-row">
+            <input id="settingContextTokens" class="field-range" type="range" min="8000" max="2000000" step="8000" value="128000" />
+            <button class="link-btn context-auto-btn" id="btnContextAuto" type="button">Авто</button>
+          </div>
+          <div class="range-scale"><span>8K</span><span>1M</span><span>2M</span></div>
+          <span class="field-hint" id="contextHint">Значение приходит из API провайдера; ползунок задаёт лимит вручную.</span>
         </div>
 
         <div class="field field-full">
@@ -415,11 +429,20 @@
       <div class="modal-body">
         <div class="field">
           <div class="field-label-row">
-            <span class="field-label">Папка проекта</span>
-            <button type="button" class="link-btn" id="btnPickProjectFolder">Выбрать папку</button>
+            <span class="field-label">Название проекта</span>
+            <button type="button" class="link-btn" id="btnPickProjectFolder">Сменить папку</button>
           </div>
-          <input type="text" class="field-input" id="projectPath" placeholder="C:\Users\...\my-project" />
-          <span class="field-hint" id="projectPathHint">Названием проекта станет имя папки. Папка — это рабочая директория для инструментов.</span>
+          <div class="project-folder-row">
+            <span class="project-folder-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            </span>
+            <div class="project-folder-text">
+              <span class="project-folder-name" id="projectFolderName">Папка не выбрана</span>
+              <span class="project-folder-path" id="projectFolderPath"></span>
+            </div>
+          </div>
+          <input type="hidden" id="projectPath" />
+          <span class="field-hint" id="projectPathHint">Имя папки становится названием проекта.</span>
         </div>
       </div>
       <div class="modal-footer">

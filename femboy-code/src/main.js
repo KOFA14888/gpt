@@ -78,8 +78,19 @@ function createWindow() {
     if (saved.maximized) win.maximize();
     win.show();
   });
-  win.on('maximize', () => { if (!win.isDestroyed()) win.webContents.send('window:maximized-change', true); });
-  win.on('unmaximize', () => { if (!win.isDestroyed()) win.webContents.send('window:maximized-change', false); });
+  // A frameless maximized window still answers the native resize hit-test on
+  // its edges; locking resizable while maximized (the Windows behaviour) is
+  // what actually stops it.
+  win.on('maximize', () => {
+    if (win.isDestroyed()) return;
+    win.setResizable(false);
+    win.webContents.send('window:maximized-change', true);
+  });
+  win.on('unmaximize', () => {
+    if (win.isDestroyed()) return;
+    win.setResizable(true);
+    win.webContents.send('window:maximized-change', false);
+  });
   win.on('close', () => saveWindowState(win));
   win.loadFile(path.join(__dirname, 'index.html'));
 
@@ -301,6 +312,28 @@ function extractModelsFromResponse(parsed, provider) {
   return uniq.sort((a, b) => a.localeCompare(b));
 }
 
+// Pull the context window out of whatever shape the provider uses:
+// OpenRouter (context_length), DeepSeek/NVIDIA/others (max_context_length,
+// max_model_len, context_window), vLLM/Ollama style (n_ctx).
+function extractModelsMeta(parsed) {
+  const meta = {};
+  let items = [];
+  if (Array.isArray(parsed?.data)) items = parsed.data;
+  else if (Array.isArray(parsed?.models)) items = parsed.models;
+  else if (Array.isArray(parsed)) items = parsed;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const id = item.id || item.name || item.model || item.slug;
+    if (typeof id !== 'string' || !id.trim()) continue;
+    const raw = item.context_length ?? item.context_window ?? item.max_context_length
+      ?? item.max_model_len ?? item.max_input_tokens ?? item.n_ctx ?? item.contextSize
+      ?? item.top_provider?.context_length;
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) meta[id.trim()] = Math.round(n);
+  }
+  return meta;
+}
+
 ipcMain.handle('models:list', async (_event, payload) => {
   const provider = detectProvider(payload);
   const baseUrl = normalizeBaseUrl(payload?.baseUrl);
@@ -331,7 +364,8 @@ ipcMain.handle('models:list', async (_event, payload) => {
   }
 
   const models = extractModelsFromResponse(parsed, provider);
-  return { ok: true, models };
+  // Context window comes from the provider when it publishes one.
+  return { ok: true, models, meta: extractModelsMeta(parsed) };
 });
 
 function buildRequestOptions(payload) {
@@ -1084,9 +1118,16 @@ ipcMain.handle('fs:readFile', async (_e, payload = {}) => {
 ipcMain.handle('fs:writeFile', async (_e, payload = {}) => {
   const { root, resolved, rel } = resolveInsideProject(payload.projectPath, payload.path);
   const content = typeof payload.content === 'string' ? payload.content : String(payload.content ?? '');
+  // `created` lets the rollback undo a brand new file by deleting it.
+  const existed = fs.existsSync(resolved);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
   fs.writeFileSync(resolved, content, 'utf-8');
-  return { root, path: rel.replace(/\\/g, '/'), bytes: Buffer.byteLength(content, 'utf-8') };
+  return {
+    root,
+    path: rel.replace(/\\/g, '/'),
+    bytes: Buffer.byteLength(content, 'utf-8'),
+    created: !existed
+  };
 });
 
 ipcMain.handle('fs:editFile', async (_e, payload = {}) => {
@@ -1143,6 +1184,42 @@ ipcMain.handle('fs:search', async (_e, payload = {}) => {
   return { root, query, results };
 });
 
+// Decode child-process output without mangling Cyrillic. utf8 is used when the
+// bytes are valid utf8; otherwise the Windows OEM code page (cp866 for ru-RU)
+// or cp1251 is used. Small and allocation-free per call.
+function decodeConsoleOutput(buffer) {
+  if (!buffer || !buffer.length) return '';
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(String(buffer));
+  const utf8 = buf.toString('utf8');
+  const replacements = (utf8.match(/\uFFFD/g) || []).length;
+  if (replacements === 0) return utf8;
+  const candidates = ['cp866', 'cp1251', 'latin1'];
+  let best = utf8;
+  let bestScore = Infinity;
+  for (const enc of candidates) {
+    let text = '';
+    try { text = new TextDecoder(enc).decode(buf); } catch { continue; }
+    // Prefer decodings that hit the Cyrillic block and contain no replacement chars.
+    const bad = (text.match(/\uFFFD/g) || []).length;
+    const cyr = (text.match(/[\u0400-\u04FF]/g) || []).length;
+    const score = bad * 10 - cyr;
+    if (score < bestScore) { bestScore = score; best = text; }
+  }
+  return best;
+}
+
+// Remove a file (undo for write_file of a new file). Only inside the project.
+ipcMain.handle('fs:remove', async (_e, payload = {}) => {
+  const root = assertProjectRoot(payload.projectPath);
+  const { resolved } = resolveInsideProject(root, payload.path);
+  try {
+    await fs.promises.unlink(resolved);
+    return { ok: true, path: path.relative(root, resolved).replace(/\\/g, '/') };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+});
+
 ipcMain.handle('fs:runCommand', async (_e, payload = {}) => {
   const root = assertProjectRoot(payload.projectPath);
   const command = String(payload.command || '').trim();
@@ -1153,15 +1230,20 @@ ipcMain.handle('fs:runCommand', async (_e, payload = {}) => {
   const maxOutput = 200 * 1024;
 
   return await new Promise((resolve) => {
+    // Windows console tools (git, npm on some installs, cmd built-ins) emit
+    // cp866/cp1251 bytes. Decoding them as utf8 produced "кракозябры", so the
+    // output is buffered and decoded with the console code page when the utf8
+    // reading does not hold up.
     const child = exec(command, {
       cwd,
       timeout,
       windowsHide: true,
       maxBuffer: maxOutput * 2,
+      encoding: 'buffer',
       env: { ...process.env }
-    }, (error, stdout, stderr) => {
-      const out = String(stdout || '');
-      const err = String(stderr || '');
+    }, (error, stdoutBuffer, stderrBuffer) => {
+      const out = decodeConsoleOutput(stdoutBuffer);
+      const err = decodeConsoleOutput(stderrBuffer);
       const trim = (t) => t.length > maxOutput ? t.slice(0, maxOutput) + '\n...[truncated]' : t;
       resolve({
         root,

@@ -37,7 +37,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: transparent;
+  background: #060606;
   color: var(--text);
   font-family: var(--font);
   font-size: 14px;
@@ -732,14 +732,15 @@ body.is-maximized .win-icon-restore { display: block; }
   display: grid;
   grid-template-columns: minmax(140px, 1fr) minmax(0, 920px) minmax(140px, 1fr);
   overflow: hidden;
-  background: #0a0a0a;
+  position: relative;
+  background: transparent;
 }
 .chat-side {
   min-width: 0;
   min-height: 0;
   position: relative;
   overflow: hidden;
-  background: #0a0a0a;
+  background: transparent;
 }
 .chat-side-left { border: none; }
 .chat-side-right { border: none; }
@@ -776,7 +777,9 @@ body.is-maximized .win-icon-restore { display: block; }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #0a0a0a;
+  background: transparent;
+  position: relative;
+  z-index: 1;
 }
 
 /* Messages / welcome */
@@ -2990,6 +2993,14 @@ input, textarea, select, .markdown-body, .reasoning-content, .code-block pre, .c
 .chat-side-stickers img {
   transition: transform 260ms ease, opacity 260ms ease;
 }
+.chat-side-left .chat-side-stickers {
+  -webkit-mask-image: linear-gradient(to right, #000 30%, transparent 92%);
+  mask-image: linear-gradient(to right, #000 30%, transparent 92%);
+}
+.chat-side-right .chat-side-stickers {
+  -webkit-mask-image: linear-gradient(to left, #000 30%, transparent 92%);
+  mask-image: linear-gradient(to left, #000 30%, transparent 92%);
+}
 .chat-side:hover .chat-sticker { opacity: 0.9; }
 
 /* --------------------------------------------------
@@ -3519,12 +3530,8 @@ body.answer-ready-pulse .chat-center { animation: answerReadyPulse 900ms ease-ou
   pointer-events: none;
   z-index: 2;
 }
-.chat-side-left::after {
-  background: linear-gradient(to right, transparent 45%, #0a0a0a 100%);
-}
-.chat-side-right::after {
-  background: linear-gradient(to left, transparent 45%, #0a0a0a 100%);
-}
+.chat-side-left::after,
+.chat-side-right::after { background: none; }
 
 /* --- Snow (only in the New Year window; canvas is inert otherwise) ----- */
 .snow-canvas {
@@ -3533,7 +3540,7 @@ body.answer-ready-pulse .chat-center { animation: answerReadyPulse 900ms ease-ou
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 250;
+  z-index: 8000;   /* above modals: the flakes keep falling over dialogs */
   display: none;
 }
 body.snow-on .snow-canvas { display: block; }
@@ -3624,3 +3631,333 @@ body.resizing-sidebar .sidebar { transition: none; }
     animation: none !important;
   }
 }
+
+/* ============================================================
+   Round 2 fixes
+   ============================================================ */
+
+/* --- 5/17) toasts: top-right, aligned, above every window --------------- */
+.toast-stack {
+  top: 12px;
+  right: 12px;
+  left: auto;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(380px, 76vw);
+  z-index: 9500;         /* above everything, including snow */
+}
+.toast-stack.raised {
+  top: 48px;             /* clears the window controls while maximizing */
+}
+.toast-stack .toast {
+  transform: translateX(16px) scale(0.98);
+  width: auto;
+  max-width: 100%;
+}
+.toast-stack .toast.show { transform: translateX(0) scale(1); }
+/* Quiet hints (actions) are smaller and greyer than notifications. */
+.toast-stack .toast-hint {
+  background: rgba(24, 24, 24, 0.92);
+  border-color: rgba(255,255,255,0.09);
+  color: #d6d6d6;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 7px 11px;
+}
+.toast-stack .toast-hint .toast-icon { width: 4px; height: 4px; opacity: 0.6; }
+.toast-stack .toast-notice .toast-icon { background: #fff; }
+.toast-stack .toast-error { border-color: rgba(255,120,120,0.4); }
+.toast-stack .toast-error .toast-icon { background: #ff8a8a; }
+
+/* --- 7) confirm buttons: white by default, dark on hover --------------- */
+.modal-footer .btn-primary,
+.confirm-modal .btn-primary {
+  background: #f4f4f4;
+  color: #101010;
+  border: 1px solid #f4f4f4;
+  font-weight: 800;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.modal-footer .btn-primary:hover,
+.confirm-modal .btn-primary:hover {
+  background: #101010;
+  color: #f4f4f4;
+  border-color: rgba(255,255,255,0.45);
+}
+.modal-footer .btn-primary.danger-btn,
+.confirm-modal .btn-primary.danger-btn {
+  background: #fff;
+  color: #111;
+  border-color: #fff;
+}
+.modal-footer .btn-primary.danger-btn:hover,
+.confirm-modal .btn-primary.danger-btn:hover {
+  background: #111;
+  color: #ff9a9a;
+  border-color: rgba(255,120,120,0.55);
+}
+
+/* --- 3) no focus box in the search field ------------------------------- */
+.search-popup-input:focus,
+.search-popup-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.search-popup:focus-within { border-color: rgba(255,255,255,0.16); }
+
+/* --- 9) narrower context menu ------------------------------------------ */
+.ctx-menu { min-width: 168px; max-width: 200px; padding: 4px; }
+.ctx-item { padding: 6px 9px; font-size: 12px; }
+
+/* --- 10) no divider above the composer --------------------------------- */
+.composer-toolbar { border-top: none; }
+.attachments-row:empty { display: none; }
+
+/* --- 12) no resize handles while maximized ---------------------------- */
+body.is-maximized .app-main,
+body.is-maximized .sidebar-resizer { cursor: default; }
+body.is-maximized .sidebar-resizer { display: none; }
+
+/* --- 6) tool chips: no box, collapse like the reasoning block ---------- */
+.tool-events { gap: 0; margin: 2px 0 8px 0; }
+.tool-event {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  margin: 0;
+  overflow: visible;
+}
+.tool-event-summary {
+  padding: 3px 0;
+  font-size: 12px;
+  color: #c9c9c9;
+  gap: 8px;
+}
+.tool-event-summary:hover .tool-event-label { color: #fff; }
+.tool-event-label { font-weight: 600; }
+.tool-event-icon { color: #8f8f8f; width: 14px; }
+.tool-event-chevron {
+  width: 0; height: 0;
+  border-left: 4px solid #7d7d7d;
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+  transform: none;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+}
+.tool-event[open] .tool-event-chevron { transform: rotate(90deg); }
+.tool-event-detail { padding: 4px 0 8px 22px; }
+/* Only the shell bodies (file chip, terminal, diff) carry a surface. */
+.tool-event-detail .tool-terminal-cmd,
+.tool-event-detail .tool-terminal-out,
+.tool-event-detail .tool-diff,
+.tool-event-detail .tool-file-chip {
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(255,255,255,0.04);
+  border-radius: 10px;
+}
+.tool-event-detail .tool-diff { padding: 8px 0; overflow: hidden; }
+.tool-event-done-mark {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.35);
+  margin-left: auto;
+}
+.tool-event-error-mark {
+  margin-left: auto;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: rgba(255,120,120,0.18);
+  color: #ff9a9a;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* --- 2) questions inline, collapsing into "вопрос → ответ" -------------- */
+.question-block {
+  position: static;       /* never pinned */
+  margin: 10px 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(255,255,255,0.03);
+}
+.question-inline-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.question-answered-block {
+  padding: 8px 10px;
+  border-color: rgba(255,255,255,0.07);
+  background: rgba(255,255,255,0.02);
+}
+.qa-title {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8c8c8c;
+  margin-bottom: 4px;
+}
+.qa-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 1px 0;
+}
+.qa-q { color: #a2a2a2; }
+.qa-arrow { color: #6f6f6f; flex-shrink: 0; }
+.qa-a { color: #f0f0f0; font-weight: 600; }
+.question-step-enter { animation: questionIn 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* --- 4) frosted glass on translucent surfaces -------------------------- */
+.titlebar,
+.sidebar,
+.composer,
+.modal,
+.model-picker-menu,
+.composer-model-menu,
+.ctx-menu,
+.session-panel,
+.toast-stack .toast,
+.search-popup,
+.update-card {
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+.titlebar { background: rgba(12, 12, 12, 0.72); }
+.sidebar { background: rgba(14, 14, 14, 0.72); }
+.composer { background: rgba(22, 22, 22, 0.72); }
+.modal { background: rgba(22, 22, 22, 0.80); }
+.model-picker-menu,
+.composer-model-menu,
+.ctx-menu { background: rgba(26, 26, 26, 0.82); }
+.session-panel { background: rgba(24, 24, 24, 0.85); }
+.toast-stack .toast { background: rgba(28, 28, 28, 0.82); }
+.search-popup { background: rgba(22, 22, 22, 0.85); }
+/* Fallback for platforms without backdrop-filter (older Android webview). */
+@supports not (backdrop-filter: blur(1px)) {
+  .titlebar, .sidebar, .composer, .modal,
+  .model-picker-menu, .composer-model-menu, .ctx-menu,
+  .session-panel, .toast-stack .toast, .search-popup { background: #141414; }
+}
+
+/* --- 14) horizontal background across the whole chat, darkened centre --- */
+.chat-stage { position: relative; background: transparent; }
+.chat-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg,
+      rgba(255,255,255,0.030) 0%,
+      rgba(255,255,255,0.012) 22%,
+      rgba(0,0,0,0.55) 46%,
+      rgba(0,0,0,0.62) 54%,
+      rgba(255,255,255,0.012) 78%,
+      rgba(255,255,255,0.030) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+.chat-center { position: relative; z-index: 1; background: transparent; }
+.chat-side { background: transparent; }
+.chat-side-left::after,
+.chat-side-right::after { background: none; }
+/* The stickers themselves fade toward the chat instead. */
+.chat-side-left .chat-side-stickers {
+  -webkit-mask-image: linear-gradient(to right, #000 35%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 35%, transparent 100%);
+}
+.chat-side-right .chat-side-stickers {
+  -webkit-mask-image: linear-gradient(to left, #000 35%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 35%, transparent 100%);
+}
+
+/* --- 20) joined header in the expanded sidebar too --------------------- */
+.sidebar::after { content: none; }        /* single divider, drawn by the titlebar grid */
+.titlebar { border-bottom: 1px solid rgba(255,255,255,0.07); }
+.sidebar { border-right: none; }
+.sidebar-top { border-bottom: none; }
+
+/* --- 8) search icon aligned with the brand row ------------------------- */
+.sidebar-top-actions { padding-top: 0; align-items: center; }
+.sidebar-icon-btn { margin-top: 0; }
+.sidebar-top-row { align-items: center; }
+.sidebar-brand { padding-bottom: 0; }
+
+/* --- 15) custom model id inside the picker + context window line ------- */
+.model-picker-custom {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px solid rgba(255,255,255,0.07);
+  margin-top: 4px;
+}
+.model-picker-custom.is-hidden { display: none; }
+.model-picker-custom .field-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.model-picker-custom-apply {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.08);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.model-picker-custom-apply:hover { background: rgba(255,255,255,0.16); }
+.model-picker-window {
+  padding: 6px 10px;
+  font-size: 10.5px;
+  color: #8f8f8f;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.model-picker-window.is-hidden { display: none; }
+.context-row { display: flex; align-items: center; gap: 10px; }
+.context-row .field-range { flex: 1; }
+.context-auto-btn { flex-shrink: 0; }
+
+/* --- 21) project modal: folder row instead of an inner popup ----------- */
+.project-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(255,255,255,0.03);
+}
+.project-folder-icon { color: #b9b9b9; display: inline-flex; }
+.project-folder-text { display: flex; flex-direction: column; min-width: 0; }
+.project-folder-name { font-size: 13px; font-weight: 700; color: #f2f2f2; }
+.project-folder-path {
+  font-size: 10.5px;
+  color: #8b8b8b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-stack .toast, .question-step-enter { animation: none !important; transition: none !important; }
+}
+
+/* The shell stays opaque; the chat stage paints the horizontal wash. */
+.app { background: #080808; }
+.app-main { background: transparent; }
