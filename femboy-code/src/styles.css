@@ -4098,3 +4098,34 @@ body.is-maximized .sidebar-resizer { display: none; }
 /* Dialogs must not be see-through: while one is open the snow behind it stays
    out of the way instead of poking through the panel. */
 .modal, .search-popup, .confirm-modal, .session-panel, .ctx-menu { position: relative; z-index: 1; }
+
+/* --- Windows 7 / 8 compatibility -----------------------------------------
+   There is no reliable per-pixel transparency or backdrop blur there, and the
+   fonts differ. Drop the fancy bits rather than rendering a black window. */
+body.is-legacy-os,
+html.is-legacy-os body { background: #060606; }
+body.is-legacy-os .app {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: #080808;
+}
+body.is-legacy-os .titlebar,
+body.is-legacy-os .sidebar,
+body.is-legacy-os .composer,
+body.is-legacy-os .modal,
+body.is-legacy-os .toast-stack .toast,
+body.is-legacy-os .session-panel,
+body.is-legacy-os .ctx-menu,
+body.is-legacy-os .model-picker-menu,
+body.is-legacy-os .search-popup {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.is-legacy-os .titlebar { background: #0b0b0b; }
+body.is-legacy-os .composer { background: #141414; }
+body.is-legacy-os .modal,
+body.is-legacy-os .search-popup { background: #121212; }
+body.is-legacy-os .modal-overlay { background: rgba(0,0,0,0.72); }
+/* No translucency anywhere: older compositors show ghosting. */
+body.is-legacy-os .toast-stack .toast { background: #1a1a1a; }

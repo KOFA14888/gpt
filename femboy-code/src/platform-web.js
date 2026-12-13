@@ -11,7 +11,21 @@
   const VFS_KEY = 'femboy_code_vfs_v1';
   // Keep the web/Android adapter version in one obvious constant (the desktop
   // build reads package.json instead).
-  const APP_VERSION = '1.3.21-android-test';
+  const APP_VERSION = '1.3.22-android-test';
+
+  // Windows 7/8 report 6.1/6.2/6.3 in the user agent; 10 and 11 both say 10.
+  function detectOsFromUserAgent() {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    const base = { release: '', arch: '', legacy: false, generation: 0 };
+    if (/Windows NT 6\.1/.test(ua)) return { ...base, platform: 'win32', name: 'Windows 7', legacy: true, generation: 6 };
+    if (/Windows NT 6\.2/.test(ua)) return { ...base, platform: 'win32', name: 'Windows 8', legacy: true, generation: 6 };
+    if (/Windows NT 6\.3/.test(ua)) return { ...base, platform: 'win32', name: 'Windows 8.1', legacy: true, generation: 6 };
+    if (/Windows NT 10/.test(ua)) return { ...base, platform: 'win32', name: 'Windows 10/11', generation: 10 };
+    if (/Android/.test(ua)) return { ...base, platform: 'android', name: 'Android' };
+    if (/Mac OS X/.test(ua)) return { ...base, platform: 'darwin', name: 'macOS' };
+    if (/Linux/.test(ua)) return { ...base, platform: 'linux', name: 'Linux' };
+    return { ...base, platform: 'web', name: 'Web' };
+  }
 
   function safeJsonParse(s, fallback) {
     try { return JSON.parse(s); } catch { return fallback; }
@@ -529,7 +543,13 @@
       onMaximizedChange: (_cb) => () => {}
     },
     app: {
-      getInfo: async () => ({ version: APP_VERSION.replace('-android-test', ''), platform: IS_CAPACITOR ? 'android' : 'web', isPortable: false }),
+      getInfo: async () => ({
+        version: APP_VERSION.replace('-android-test', ''),
+        platform: IS_CAPACITOR ? 'android' : 'web',
+        isPortable: false,
+        // No Node here: the best we can do is the user-agent string.
+        os: detectOsFromUserAgent()
+      }),
       setZoomFactor: async (factor) => {
         const n = Math.min(1.3, Math.max(0.8, Number(factor) || 1));
         document.documentElement.style.zoom = String(n);

@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog } = require('electron');
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const https = require('https');
 const http = require('http');
@@ -49,6 +50,57 @@ function saveWindowState(win) {
   } catch { /* ignore */ }
 }
 
+// --------------------------------------------------
+// HOST SYSTEM DETECTION
+// --------------------------------------------------
+// Windows 7 and 8 report their real version only when the manifest says so;
+// Electron/Node use the same call, so we check both the version number and the
+// release name, then derive a "generation" the UI can switch on.
+function detectOsInfo() {
+  let release = '';
+  try { release = String(os.release() || ''); } catch { release = ''; }
+  let version = release;
+  try { if (typeof os.version === 'function') version = String(os.version() || release); } catch {}
+  const nums = release.match(/^\d+\.\d+\.\d+/);
+  const major = nums ? parseInt(nums[0].split('.')[0], 10) : 0;
+  const build = nums ? parseInt(nums[0].split('.')[2], 10) : 0;
+
+  const platform = process.platform;
+  let name = platform;
+  let generation = 0;
+  let legacy = false;
+
+  if (platform === 'win32') {
+    generation = major; // 6.1 = 7, 6.2 = 8, 6.3 = 8.1, 10.0 = 10/11
+    if (major === 6 && build === 1) name = 'Windows 7';
+    else if (major === 6 && build === 2) name = 'Windows 8';
+    else if (major === 6 && build === 3) name = 'Windows 8.1';
+    // Windows 11 keeps reporting 10.0; only the release string says 11.
+    else if (major >= 10 && /Windows 11/i.test(version)) name = 'Windows 11';
+    else if (major >= 10) name = 'Windows 10';
+    else name = release ? `Windows (${release})` : 'Windows';
+    // Older Windows means: no transparency, no rounded corners, no acrylic.
+    legacy = major > 0 && major < 10;
+  } else if (platform === 'darwin') {
+    name = 'macOS';
+    generation = parseInt((release.split('.')[0] || '0'), 10);
+  } else {
+    name = 'Linux';
+  }
+
+  return {
+    platform,
+    name,
+    release,
+    version,
+    arch: process.arch,
+    legacy,          // Win7/8/8.1: transparent windows are unreliable there
+    generation
+  };
+}
+
+const OS_INFO = detectOsInfo();
+
 function createWindow() {
   const saved = readWindowState();
   const win = new BrowserWindow({
@@ -59,9 +111,12 @@ function createWindow() {
     minWidth: 920,
     minHeight: 600,
     frame: false,
-    transparent: true,
-    roundedCorners: true,
-    backgroundColor: '#00000000',
+    // Windows 7/8 do not composite transparent windows reliably: the whole
+    // window can turn black or leave trails. Fall back to an opaque frame there
+    // and let the CSS drop rounded corners via the `is-legacy-os` class.
+    transparent: !OS_INFO.legacy,
+    roundedCorners: !OS_INFO.legacy,
+    backgroundColor: OS_INFO.legacy ? '#060606' : '#00000000',
     hasShadow: true,
     titleBarStyle: 'hidden',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
@@ -149,7 +204,9 @@ ipcMain.handle('window:isMaximized', (e) => {
 ipcMain.handle('app:getInfo', () => ({
   version: getAppVersion(),
   platform: process.platform,
-  isPortable: !!process.env.PORTABLE_EXECUTABLE_FILE
+  isPortable: !!process.env.PORTABLE_EXECUTABLE_FILE,
+  // Full host description: the renderer uses it to adapt to Win7/8/10/11.
+  os: OS_INFO
 }));
 
 ipcMain.handle('app:setZoomFactor', (e, factor) => {
