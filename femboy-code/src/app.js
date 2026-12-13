@@ -362,6 +362,8 @@
     btnNewChat: $('btnNewChat'),
     chatList: $('chatList'),
     chatCount: $('chatCount'),
+    railChatBadge: $('railChatBadge'),
+    btnSidebarHome: $('btnSidebarHome'),
     btnOpenSettings: $('btnOpenSettings'),
     btnCycleBg: $('btnCycleBg'),
 
@@ -930,6 +932,7 @@
       empty.textContent = 'Пока пусто. Создай новый чат.';
       dom.chatList.appendChild(empty);
       dom.chatCount.textContent = '0';
+      if (dom.railChatBadge) dom.railChatBadge.style.display = 'none';
       return;
     }
 
@@ -949,6 +952,11 @@
       : projectFiltered;
 
     dom.chatCount.textContent = String(projectFiltered.length);
+    if (dom.railChatBadge) {
+      const total = state.chats.length;
+      dom.railChatBadge.textContent = total > 99 ? '99+' : String(total);
+      dom.railChatBadge.style.display = total > 0 ? '' : 'none';
+    }
 
     if (filtered.length === 0) {
       const empty = document.createElement('div');
@@ -4426,6 +4434,16 @@
       dom.promptInput.focus();
     });
     dom.btnToggleSidebar.addEventListener('click', toggleSidebar);
+    // Logo in the rail: expand the sidebar when collapsed, otherwise new chat.
+    if (dom.btnSidebarHome) {
+      dom.btnSidebarHome.addEventListener('click', () => {
+        if (dom.sidebar.classList.contains('collapsed')) {
+          toggleSidebar();
+          return;
+        }
+        dom.btnNewChat.click();
+      });
+    }
 
     // Settings
     dom.btnOpenSettings.addEventListener('click', openSettings);
