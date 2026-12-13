@@ -4637,14 +4637,20 @@
       });
     }
     // Maximized state (rounded corners toggle)
+    const applyMaximized = (max) => {
+      document.body.classList.toggle('is-maximized', !!max);
+      if (dom.btnMaximize) {
+        dom.btnMaximize.title = max ? 'Восстановить' : 'Развернуть';
+        dom.btnMaximize.setAttribute('aria-label', max ? 'Восстановить' : 'Развернуть');
+      }
+    };
     const syncMaximized = async () => {
       try {
-        const max = await window.femboy?.window?.isMaximized?.();
-        document.body.classList.toggle('is-maximized', !!max);
+        applyMaximized(await window.femboy?.window?.isMaximized?.());
       } catch {}
     };
     if (window.femboy?.window?.onMaximizedChange) {
-      window.femboy.window.onMaximizedChange((v) => document.body.classList.toggle('is-maximized', !!v));
+      window.femboy.window.onMaximizedChange((v) => applyMaximized(v));
     }
     syncMaximized();
 
@@ -5095,7 +5101,15 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.14', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    // Version comes from package.json via the preload bridge (no hardcoding).
+    try {
+      const info = await window.femboy?.app?.getInfo?.();
+      const version = info?.version || '';
+      const label = document.getElementById('appVersionLabel');
+      if (label) label.textContent = version ? `v${version}` : 'v—';
+      if (label && info?.isPortable) label.title = 'Portable-сборка';
+      console.log('%cFemboy Code%c ' + (version ? 'v' + version : ''), 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    } catch { /* not on desktop */ }
   }
 
   let _splashHidden = false;

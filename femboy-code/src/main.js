@@ -134,6 +134,13 @@ ipcMain.handle('window:isMaximized', (e) => {
   return BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false;
 });
 
+// Single source of truth for the version is package.json (app.getVersion()).
+ipcMain.handle('app:getInfo', () => ({
+  version: getAppVersion(),
+  platform: process.platform,
+  isPortable: !!process.env.PORTABLE_EXECUTABLE_FILE
+}));
+
 ipcMain.handle('app:setZoomFactor', (e, factor) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win) return;

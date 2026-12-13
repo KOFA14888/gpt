@@ -355,6 +355,10 @@ body.is-maximized .titlebar-right {
 }
 .win-btn:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
 .win-btn:active { background: rgba(255, 255, 255, 0.14); }
+/* Maximize button reflects window state (restore glyph when maximized). */
+.win-icon-restore { display: none; }
+body.is-maximized .win-icon-max { display: none; }
+body.is-maximized .win-icon-restore { display: block; }
 .win-btn-close:hover { background: #ececec; color: #111; }
 .win-btn-close:active { background: #fff; color: #000; }
 

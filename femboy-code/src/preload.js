@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('femboy', {
     }
   },
   app: {
+    getInfo: () => ipcRenderer.invoke('app:getInfo'),
     setZoomFactor: (factor) => ipcRenderer.invoke('app:setZoomFactor', factor)
   },
   config: {
