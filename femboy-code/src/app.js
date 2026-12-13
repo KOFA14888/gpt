@@ -8,219 +8,114 @@
   // --------------------------------------------------
   // PROVIDERS
   // --------------------------------------------------
+  // Model lists are NOT hardcoded: whatever the provider returns from /models is
+  // the truth. Presets only carry connection info + a fallback default model.
   const PROVIDERS = [
     {
       id: 'openai',
       name: 'OpenAI',
       type: 'openai-compatible',
       baseUrl: 'https://api.openai.com/v1',
-      defaultModel: 'gpt-4o-mini',
-      models: [
-        'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano',
-        'gpt-4o', 'gpt-4o-mini',
-        'gpt-4-turbo', 'gpt-4',
-        'o1', 'o1-mini', 'o1-pro',
-        'o3', 'o3-mini', 'o4-mini',
-        'gpt-3.5-turbo'
-      ],
+      defaultModel: '',
       placeholder: 'sk-...',
-      note: 'Официальный OpenAI API. Можно загрузить актуальный список моделей кнопкой ниже.'
+      note: 'Официальный OpenAI API. Список моделей загружается с твоего аккаунта.'
     },
     {
       id: 'openrouter',
       name: 'OpenRouter',
       type: 'openai-compatible',
       baseUrl: 'https://openrouter.ai/api/v1',
-      defaultModel: 'openai/gpt-4o-mini',
-      models: [
-        'openai/gpt-4o-mini', 'openai/gpt-4o', 'openai/gpt-4.1', 'openai/gpt-4.1-mini',
-        'anthropic/claude-3.5-sonnet', 'anthropic/claude-3.7-sonnet', 'anthropic/claude-sonnet-4', 'anthropic/claude-opus-4',
-        'google/gemini-2.0-flash-001', 'google/gemini-2.5-pro-preview', 'google/gemini-2.5-flash-preview',
-        'deepseek/deepseek-chat', 'deepseek/deepseek-r1',
-        'meta-llama/llama-3.3-70b-instruct', 'meta-llama/llama-3.1-405b-instruct',
-        'mistralai/mistral-large', 'mistralai/codestral-2501',
-        'qwen/qwen-2.5-coder-32b-instruct', 'qwen/qwen-2.5-72b-instruct',
-        'x-ai/grok-3-beta', 'x-ai/grok-3-mini-beta',
-        'cohere/command-r-plus', 'perplexity/sonar-pro'
-      ],
+      defaultModel: '',
       placeholder: 'sk-or-...',
-      note: 'OpenRouter: много провайдеров и моделей через один ключ. Нажми «Загрузить модели» для полного списка.'
+      note: 'OpenRouter: много провайдеров и моделей через один ключ.'
     },
     {
       id: 'anthropic',
       name: 'Anthropic (Claude)',
       type: 'anthropic',
       baseUrl: 'https://api.anthropic.com/v1',
-      defaultModel: 'claude-sonnet-4-20250514',
-      models: [
-        'claude-sonnet-4-20250514',
-        'claude-opus-4-20250514',
-        'claude-3-7-sonnet-latest',
-        'claude-3-7-sonnet-20250219',
-        'claude-3-5-sonnet-latest',
-        'claude-3-5-sonnet-20241022',
-        'claude-3-5-haiku-latest',
-        'claude-3-5-haiku-20241022',
-        'claude-3-opus-latest',
-        'claude-3-opus-20240229',
-        'claude-3-sonnet-20240229',
-        'claude-3-haiku-20240307'
-      ],
+      defaultModel: '',
       placeholder: 'sk-ant-...',
-      note: 'Нативный Anthropic Messages API. Кнопка «Загрузить модели» подтянет доступные модели.'
+      note: 'Нативный Anthropic Messages API.'
     },
     {
       id: 'gemini',
       name: 'Google Gemini',
       type: 'openai-compatible',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-      defaultModel: 'gemini-2.0-flash',
-      models: [
-        'gemini-2.5-pro-preview-06-05',
-        'gemini-2.5-flash-preview-05-20',
-        'gemini-2.0-flash',
-        'gemini-2.0-flash-lite',
-        'gemini-1.5-pro',
-        'gemini-1.5-pro-latest',
-        'gemini-1.5-flash',
-        'gemini-1.5-flash-latest',
-        'gemini-1.5-flash-8b',
-        'gemma-3-27b-it',
-        'gemma-3-12b-it',
-        'gemma-3-4b-it'
-      ],
+      defaultModel: '',
       placeholder: 'AIza...',
-      note: 'Gemini через OpenAI-compatible endpoint. Можно загрузить полный список моделей.'
+      note: 'Gemini через OpenAI-compatible endpoint.'
+    },
+    {
+      id: 'nvidia',
+      name: 'NVIDIA NIM',
+      type: 'openai-compatible',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      defaultModel: '',
+      placeholder: 'nvapi-...',
+      note: 'NVIDIA NIM (build.nvidia.com): бесплатный OpenAI-compatible шлюз к моделям NVIDIA и др.'
     },
     {
       id: 'deepseek',
       name: 'DeepSeek',
       type: 'openai-compatible',
       baseUrl: 'https://api.deepseek.com/v1',
-      defaultModel: 'deepseek-chat',
-      models: [
-        'deepseek-chat',
-        'deepseek-reasoner',
-        'deepseek-coder'
-      ],
+      defaultModel: '',
       placeholder: 'sk-...',
-      note: 'DeepSeek API. Кнопка «Загрузить модели» подтянет актуальный список.'
+      note: 'DeepSeek API.'
     },
     {
       id: 'groq',
       name: 'Groq',
       type: 'openai-compatible',
       baseUrl: 'https://api.groq.com/openai/v1',
-      defaultModel: 'llama-3.3-70b-versatile',
-      models: [
-        'llama-3.3-70b-versatile',
-        'llama-3.1-8b-instant',
-        'llama-3.1-70b-versatile',
-        'llama3-70b-8192',
-        'llama3-8b-8192',
-        'mixtral-8x7b-32768',
-        'gemma2-9b-it',
-        'deepseek-r1-distill-llama-70b',
-        'deepseek-r1-distill-qwen-32b',
-        'qwen-qwq-32b'
-      ],
+      defaultModel: '',
       placeholder: 'gsk_...',
-      note: 'Groq (быстрый inference). Можно загрузить полный список моделей.'
+      note: 'Groq (быстрый inference).'
     },
     {
       id: 'mistral',
       name: 'Mistral',
       type: 'openai-compatible',
       baseUrl: 'https://api.mistral.ai/v1',
-      defaultModel: 'mistral-large-latest',
-      models: [
-        'mistral-large-latest',
-        'mistral-medium-latest',
-        'mistral-small-latest',
-        'codestral-latest',
-        'pixtral-large-latest',
-        'ministral-8b-latest',
-        'ministral-3b-latest',
-        'open-mistral-nemo',
-        'open-codestral-mamba',
-        'mistral-saba-latest'
-      ],
+      defaultModel: '',
       placeholder: '...',
-      note: 'Mistral AI. Можно загрузить полный список моделей.'
+      note: 'Mistral AI.'
     },
     {
       id: 'xai',
       name: 'xAI (Grok)',
       type: 'openai-compatible',
       baseUrl: 'https://api.x.ai/v1',
-      defaultModel: 'grok-2-latest',
-      models: [
-        'grok-3-beta',
-        'grok-3-fast-beta',
-        'grok-3-mini-beta',
-        'grok-3-mini-fast-beta',
-        'grok-2-latest',
-        'grok-2-1212',
-        'grok-2-vision-1212',
-        'grok-beta',
-        'grok-vision-beta'
-      ],
+      defaultModel: '',
       placeholder: 'xai-...',
-      note: 'xAI Grok. Можно загрузить полный список моделей.'
+      note: 'xAI Grok.'
     },
     {
       id: 'together',
       name: 'Together AI',
       type: 'openai-compatible',
       baseUrl: 'https://api.together.xyz/v1',
-      defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-      models: [
-        'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-        'meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo',
-        'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo',
-        'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
-        'deepseek-ai/DeepSeek-V3',
-        'deepseek-ai/DeepSeek-R1',
-        'Qwen/Qwen2.5-Coder-32B-Instruct',
-        'Qwen/Qwen2.5-72B-Instruct-Turbo',
-        'mistralai/Mixtral-8x7B-Instruct-v0.1',
-        'google/gemma-2-27b-it'
-      ],
+      defaultModel: '',
       placeholder: '...',
-      note: 'Together AI. Нажми «Загрузить модели» для полного списка.'
+      note: 'Together AI.'
     },
     {
       id: 'fireworks',
       name: 'Fireworks',
       type: 'openai-compatible',
       baseUrl: 'https://api.fireworks.ai/inference/v1',
-      defaultModel: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
-      models: [
-        'accounts/fireworks/models/llama-v3p3-70b-instruct',
-        'accounts/fireworks/models/llama-v3p1-405b-instruct',
-        'accounts/fireworks/models/llama-v3p1-70b-instruct',
-        'accounts/fireworks/models/llama-v3p1-8b-instruct',
-        'accounts/fireworks/models/deepseek-v3',
-        'accounts/fireworks/models/deepseek-r1',
-        'accounts/fireworks/models/qwen2p5-coder-32b-instruct',
-        'accounts/fireworks/models/mixtral-8x22b-instruct'
-      ],
+      defaultModel: '',
       placeholder: '...',
-      note: 'Fireworks AI. Можно загрузить полный список моделей.'
+      note: 'Fireworks AI.'
     },
     {
       id: 'perplexity',
       name: 'Perplexity',
       type: 'openai-compatible',
       baseUrl: 'https://api.perplexity.ai',
-      defaultModel: 'sonar',
-      models: [
-        'sonar',
-        'sonar-pro',
-        'sonar-reasoning',
-        'sonar-reasoning-pro',
-        'sonar-deep-research'
-      ],
+      defaultModel: '',
       placeholder: 'pplx-...',
       note: 'Perplexity API (online-модели).'
     },
@@ -229,43 +124,27 @@
       name: 'Cohere',
       type: 'openai-compatible',
       baseUrl: 'https://api.cohere.ai/compatibility/v1',
-      defaultModel: 'command-r-plus',
-      models: [
-        'command-a-03-2025',
-        'command-r-plus',
-        'command-r-plus-08-2024',
-        'command-r',
-        'command-r-08-2024',
-        'command-r7b-12-2024',
-        'command-light'
-      ],
+      defaultModel: '',
       placeholder: '...',
-      note: 'Cohere compatibility endpoint. Можно загрузить полный список моделей.'
+      note: 'Cohere compatibility endpoint.'
     },
     {
       id: 'ollama',
       name: 'Ollama (локально)',
       type: 'openai-compatible',
       baseUrl: 'http://localhost:11434/v1',
-      defaultModel: 'llama3.1',
-      models: [
-        'llama3.1', 'llama3.2', 'llama3.3',
-        'qwen2.5-coder', 'qwen2.5', 'qwen3',
-        'deepseek-r1', 'deepseek-coder-v2',
-        'mistral', 'mixtral', 'phi4', 'gemma2', 'codellama'
-      ],
+      defaultModel: '',
       placeholder: '(не нужен)',
-      note: 'Локальный Ollama. Нажми «Загрузить модели», чтобы увидеть установленные локально.'
+      note: 'Локальный Ollama — список берётся из запущенного сервера.'
     },
     {
       id: 'lmstudio',
       name: 'LM Studio (локально)',
       type: 'openai-compatible',
       baseUrl: 'http://localhost:1234/v1',
-      defaultModel: 'local-model',
-      models: ['local-model'],
+      defaultModel: '',
       placeholder: '(не нужен)',
-      note: 'Локальный LM Studio server. Нажми «Загрузить модели» после запуска сервера.'
+      note: 'Локальный LM Studio server.'
     },
     {
       id: 'custom',
@@ -273,11 +152,47 @@
       type: 'openai-compatible',
       baseUrl: '',
       defaultModel: '',
-      models: [],
       placeholder: 'sk-...',
-      note: 'Любой OpenAI-compatible endpoint. Укажи Base URL и нажми «Загрузить модели».'
+      note: 'Любой OpenAI-compatible endpoint. Укажи Base URL, ключ и ID модели.'
     }
   ];
+
+  // Rough USD per 1M tokens (input, output, cached input). Used only for the
+  // session cost estimate; unknown models fall back to 0 and show as "—".
+  const MODEL_PRICING = [
+    [/^gpt-4\.1-mini/i,   [0.40, 1.60, 0.10]],
+    [/^gpt-4\.1-nano/i,   [0.10, 0.40, 0.025]],
+    [/^gpt-4\.1/i,        [2.00, 8.00, 0.50]],
+    [/^gpt-4o-mini/i,     [0.15, 0.60, 0.075]],
+    [/^gpt-4o/i,          [2.50, 10.00, 1.25]],
+    [/^o4-mini/i,         [1.10, 4.40, 0.275]],
+    [/^o3-mini/i,         [1.10, 4.40, 0.55]],
+    [/^o3\b/i,            [2.00, 8.00, 0.50]],
+    [/^o1-mini/i,         [1.10, 4.40, 0.55]],
+    [/^o1\b/i,            [15.00, 60.00, 7.50]],
+    [/^gpt-3\.5/i,        [0.50, 1.50, 0]],
+    [/claude.*opus/i,     [15.00, 75.00, 1.50]],
+    [/claude.*sonnet/i,   [3.00, 15.00, 0.30]],
+    [/claude.*haiku/i,    [0.80, 4.00, 0.08]],
+    [/gemini-2\.5-pro/i,  [1.25, 10.00, 0.31]],
+    [/gemini-2\.5-flash/i,[0.30, 2.50, 0.075]],
+    [/gemini-2\.0-flash/i,[0.10, 0.40, 0.025]],
+    [/deepseek.*reason/i, [0.55, 2.19, 0.14]],
+    [/deepseek/i,         [0.27, 1.10, 0.07]],
+    [/grok-3/i,           [3.00, 15.00, 0.75]],
+    [/llama-?3\.3.*70b/i, [0.59, 0.79, 0]],
+    [/mistral-large/i,    [2.00, 6.00, 0]],
+    [/sonar-pro/i,        [3.00, 15.00, 0]],
+    [/sonar/i,            [1.00, 1.00, 0]]
+  ];
+
+  function getModelPricing(model) {
+    const m = String(model || '');
+    for (const [re, price] of MODEL_PRICING) {
+      if (re.test(m)) return price;
+    }
+    return null;
+  }
 
   function getProviderById(id) {
     return PROVIDERS.find(p => p.id === id) || PROVIDERS.find(p => p.id === 'custom') || PROVIDERS[0];
@@ -294,6 +209,7 @@
     if (base.includes('generativelanguage.googleapis.com')) return 'gemini';
     if (base.includes('api.deepseek.com')) return 'deepseek';
     if (base.includes('api.groq.com')) return 'groq';
+  if (base.includes('api.nvidia.com') || base.includes('integrate.api.nvidia')) return 'nvidia';
     if (base.includes('api.mistral.ai')) return 'mistral';
     if (base.includes('api.x.ai')) return 'xai';
     if (base.includes('api.together.xyz')) return 'together';
@@ -316,13 +232,20 @@
     provider: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
-    model: 'gpt-4o-mini',
+    model: '',
     temperature: 0.7,
     uiScale: 1,
     modelByProvider: {},
     apiKeyByProvider: {},
+    // Honesty rule: never claim to be something it is not, never hide that it
+    // runs inside Femboy Code, and say the real model if it knows it.
     systemPrompt:
-`Ты Femboy Code — AI-ассистент для кода. Отвечай ясно, по делу, дружелюбно. Если задача неясна — уточни. Используй Markdown.`
+`Ты — AI-ассистент, работающий внутри приложения Femboy Code (агентская оболочка для кода).
+Правила:
+- Не скрывай, что работаешь внутри Femboy Code.
+- Если знаешь название своей модели и версию — говори прямо; если не знаешь — так и скажи, не выдумывай.
+- Не притворяйся человеком и не отрицай, что ты AI.
+Отвечай ясно, по делу, дружелюбно. Если задача неясна — уточни. Используй Markdown.`
   };
 
   // --------------------------------------------------
@@ -344,7 +267,11 @@
     sidebarCollapsed: false,
     chatSearch: '',
     attachments: [],
-    availableModels: []
+    availableModels: [],
+    modelsError: '',
+    collapsedProjects: {},   // projectId -> true
+    snowEnabled: true,
+    sidebarWidth: 0
   };
 
   // --------------------------------------------------
@@ -368,6 +295,7 @@
 
     // main top
     btnToggleSidebar: $('btnToggleSidebar'),
+    sidebarResizer: $('sidebarResizer'),
     sidebar: $('sidebar'),
     chatTitle: $('chatTitle'),
     chatSubtitle: $('chatSubtitle'),
@@ -399,7 +327,6 @@
     btnCancelSettings: $('btnCancelSettings'),
     btnSaveSettings: $('btnSaveSettings'),
     btnResetSettings: $('btnResetSettings'),
-    btnTestConnection: $('btnTestConnection'),
     welcomeOpenSettings: $('welcomeOpenSettings'),
     welcomeOpenSettingsLink: $('welcomeOpenSettingsLink'),
     settingProvider: $('settingProvider'),
@@ -408,6 +335,25 @@
     settingsProviderPickerLabel: $('settingsProviderPickerLabel'),
     settingsProviderMenu: $('settingsProviderMenu'),
     settingsProviderList: $('settingsProviderList'),
+    modelCustomField: $('modelCustomField'),
+    btnProjectPicker: $('btnProjectPicker'),
+    projectPickerMenu: $('projectPickerMenu'),
+    projectPickerList: $('projectPickerList'),
+    projectPickerLabel: $('projectPickerLabel'),
+    confirmModal: $('confirmModal'),
+    confirmTitle: $('confirmTitle'),
+    confirmText: $('confirmText'),
+    confirmCheckWrap: $('confirmCheckWrap'),
+    confirmCheck: $('confirmCheck'),
+    confirmCheckLabel: $('confirmCheckLabel'),
+    btnConfirmOk: $('btnConfirmOk'),
+    btnConfirmCancel: $('btnConfirmCancel'),
+    chatCtxMenu: $('chatCtxMenu'),
+    snowCanvas: $('snowCanvas'),
+    btnSessionStats: $('btnSessionStats'),
+    sessionPanel: $('sessionPanel'),
+    sessionPanelBody: $('sessionPanelBody'),
+    btnSessionPanelClose: $('btnSessionPanelClose'),
     baseUrlField: $('baseUrlField'),
     apiKeyField: $('apiKeyField'),
     settingBaseUrl: $('settingBaseUrl'),
@@ -442,9 +388,8 @@
     projectModal: $('projectModal'),
     projectModalTitle: $('projectModalTitle'),
     btnCloseProjectModal: $('btnCloseProjectModal'),
-    projectName: $('projectName'),
     projectPath: $('projectPath'),
-    projectNotes: $('projectNotes'),
+    projectPathHint: $('projectPathHint'),
     btnDeleteProject: $('btnDeleteProject'),
     btnCancelProject: $('btnCancelProject'),
     btnSaveProject: $('btnSaveProject'),
@@ -481,6 +426,16 @@
     }
   }
 
+  // CSS.escape is missing on some older embedded Chromium builds (and in
+  // tests); message ids are simple ascii, so a small fallback is enough.
+  function cssEscape(value) {
+    const str = String(value == null ? '' : value);
+    try {
+      if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(str);
+    } catch { /* fall through */ }
+    return str.replace(/[^a-zA-Z0-9_-]/g, ch => '\\' + ch);
+  }
+
   function escapeHtml(str) {
     return String(str)
       .replace(/&/g, '&amp;')
@@ -503,27 +458,281 @@
     };
   }
 
+  // --------------------------------------------------
+  // TOASTS (stacked, top-left, animated)
+  // --------------------------------------------------
+  // Several toasts can be visible at once (e.g. "готово" + "ошибка"). The old
+  // single node replaced its own content, so a second message silently ate the
+  // first one — including its "Отменить" action.
+  function ensureToastStack() {
+    let stack = document.getElementById('toastStack');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.className = 'toast-stack';
+      stack.id = 'toastStack';
+      document.body.appendChild(stack);
+    }
+    return stack;
+  }
+
   function showToast(message, duration = 2200, action = null) {
-    dom.toast.innerHTML = '';
+    const stack = ensureToastStack();
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.setAttribute('role', 'status');
+
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    toast.appendChild(icon);
+
     const text = document.createElement('span');
     text.className = 'toast-text';
     text.textContent = message;
-    dom.toast.appendChild(text);
+    toast.appendChild(text);
+
     if (action && typeof action.onClick === 'function') {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'toast-action';
       btn.textContent = action.label || 'Отменить';
       btn.addEventListener('click', () => {
-        dom.toast.classList.remove('show');
+        dismissToast(toast);
         action.onClick();
       });
-      dom.toast.appendChild(btn);
+      toast.appendChild(btn);
     }
-    dom.toast.classList.toggle('has-action', !!(action && action.onClick));
-    dom.toast.classList.add('show');
-    clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => dom.toast.classList.remove('show'), duration);
+
+    stack.appendChild(toast);
+    // Keep at most 4 visible so the queue never covers the chat.
+    while (stack.children.length > 4) stack.removeChild(stack.firstChild);
+
+    requestAnimationFrame(() => toast.classList.add('show'));
+    const timer = setTimeout(() => dismissToast(toast), duration);
+    toast.addEventListener('mouseenter', () => clearTimeout(timer), { once: true });
+    return toast;
+  }
+
+  function dismissToast(toast) {
+    if (!toast || toast.dataset.gone) return;
+    toast.dataset.gone = '1';
+    toast.classList.remove('show');
+    toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+    setTimeout(() => toast.remove(), 400);
+  }
+
+  // --------------------------------------------------
+  // CONFIRM / PROMPT POPUP (replaces window.confirm)
+  // --------------------------------------------------
+  let _confirmResolve = null;
+  function openConfirm({
+    title = 'Подтверждение',
+    text = '',
+    okLabel = 'Подтвердить',
+    cancelLabel = 'Отмена',
+    danger = false,
+    checkbox = null,
+    input = null
+  } = {}) {
+    if (!dom.confirmModal) return Promise.resolve(false);
+    if (_confirmResolve) { _confirmResolve(false); _confirmResolve = null; }
+
+    dom.confirmTitle.textContent = title;
+    dom.confirmText.textContent = text;
+    dom.btnConfirmOk.textContent = okLabel;
+    dom.btnConfirmCancel.textContent = cancelLabel;
+    dom.btnConfirmOk.classList.toggle('danger-btn', !!danger);
+
+    // Optional checkbox ("also revert the files touched in this turn")
+    if (dom.confirmCheckWrap) {
+      dom.confirmCheckWrap.classList.toggle('is-hidden', !checkbox);
+      dom.confirmCheck.checked = !!(checkbox && checkbox.checked);
+      dom.confirmCheckLabel.textContent = (checkbox && checkbox.label) || '';
+    }
+
+    // Optional text input (rename)
+    let inputEl = dom.confirmModal.querySelector('.confirm-input');
+    if (input) {
+      if (!inputEl) {
+        inputEl = document.createElement('input');
+        inputEl.type = 'text';
+        inputEl.className = 'field-input confirm-input';
+        dom.confirmText.after(inputEl);
+      }
+      inputEl.classList.remove('is-hidden');
+      inputEl.value = input.value || '';
+      inputEl.placeholder = input.placeholder || '';
+    } else if (inputEl) {
+      inputEl.classList.add('is-hidden');
+      inputEl.value = '';
+    }
+
+    dom.confirmModal.classList.add('open');
+    trapFocus(dom.confirmModal.querySelector('.modal'));
+    setTimeout(() => {
+      if (input && inputEl) { inputEl.focus(); inputEl.select(); }
+      else dom.btnConfirmOk.focus();
+    }, 40);
+
+    return new Promise((resolve) => {
+      _confirmResolve = (ok) => {
+        const result = ok
+          ? {
+              ok: true,
+              checked: !!(dom.confirmCheck && dom.confirmCheck.checked),
+              value: input ? String(inputEl.value || '').trim() : ''
+            }
+          : { ok: false };
+        resolve(result);
+      };
+    });
+  }
+
+  function closeConfirmModal() {
+    dom.confirmModal.classList.remove('open');
+    releaseFocusTrap();
+  }
+
+  function resolveConfirm(ok) {
+    const fn = _confirmResolve;
+    _confirmResolve = null;
+    closeConfirmModal();
+    if (fn) fn(ok);
+  }
+
+  // --------------------------------------------------
+  // SESSION STATS
+  // --------------------------------------------------
+  // Accumulated per chat (token usage, cache hits, cost). Values come from the
+  // provider's own `usage` block when it sends one; otherwise we estimate from
+  // characters so the panel is never empty.
+  function emptyUsage() {
+    return { prompt: 0, completion: 0, cached: 0, requests: 0, estimated: false };
+  }
+
+  function chatUsage(chat) {
+    if (!chat) return emptyUsage();
+    if (!chat.usage || typeof chat.usage !== 'object') chat.usage = emptyUsage();
+    const u = chat.usage;
+    for (const k of ['prompt', 'completion', 'cached', 'requests']) {
+      if (!Number.isFinite(Number(u[k]))) u[k] = 0;
+    }
+    return u;
+  }
+
+  function usageFromResponse(data) {
+    const u = data?.usage || data?.usageMetadata;
+    if (!u || typeof u !== 'object') return null;
+    const prompt = Number(u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount ?? 0) || 0;
+    const completion = Number(u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? 0) || 0;
+    const cached = Number(
+      u.prompt_tokens_details?.cached_tokens ??
+      u.cache_read_input_tokens ??
+      u.cachedContentTokenCount ??
+      u.cached_tokens ??
+      0
+    ) || 0;
+    if (!prompt && !completion && !cached) return null;
+    return { prompt, completion, cached };
+  }
+
+  function recordUsage(chat, usage, message) {
+    if (!chat || !usage) return;
+    const u = chatUsage(chat);
+    u.prompt += usage.prompt || 0;
+    u.completion += usage.completion || 0;
+    u.cached += usage.cached || 0;
+    u.requests += 1;
+    if (message) message.usage = { ...(message.usage || {}), ...usage };
+    updateSessionPanel();
+  }
+
+  function formatNumber(n) {
+    return Number(n || 0).toLocaleString('ru-RU');
+  }
+
+  function formatCost(usd) {
+    if (!usd) return '—';
+    if (usd < 0.01) return '<$0.01';
+    return '$' + usd.toFixed(usd < 1 ? 3 : 2);
+  }
+
+  function formatDuration(ms) {
+    const total = Math.max(0, Math.round(ms / 1000));
+    if (total < 60) return total + ' с';
+    const m = Math.floor(total / 60);
+    const h = Math.floor(m / 60);
+    if (h) return `${h} ч ${m % 60} мин`;
+    return `${m} мин`;
+  }
+
+  function chatContextWindow() {
+    const configured = Number(state.settings?.contextTokens);
+    if (Number.isFinite(configured) && configured > 0) return Math.min(configured, 2_000_000);
+    return 128000;
+  }
+
+  function updateSessionPanel() {
+    const body = dom.sessionPanelBody;
+    if (!body || dom.sessionPanel.classList.contains('hidden')) return;
+    const chat = getActiveChat();
+    if (!chat) {
+      body.innerHTML = '<div class="session-empty">Нет активного чата.</div>';
+      return;
+    }
+    const u = chatUsage(chat);
+    const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
+    const model = state.settings.model || '—';
+    const pricing = getModelPricing(model);
+    const cost = pricing
+      ? ((u.prompt - u.cached) / 1e6) * pricing[0] + (u.cached / 1e6) * pricing[2] + (u.completion / 1e6) * pricing[1]
+      : 0;
+    const windowSize = chatContextWindow();
+    const contextUsed = Math.min(u.prompt, windowSize);
+    const pct = windowSize ? Math.min(100, Math.round((contextUsed / windowSize) * 100)) : 0;
+    const userMsgs = chat.messages.filter(m => m.role === 'user').length;
+    const toolCalls = chat.messages.reduce((n, m) => n + (Array.isArray(m.toolEvents) ? m.toolEvents.length : 0), 0);
+    const created = chat.createdAt ? new Date(chat.createdAt) : null;
+    const elapsed = created ? Date.now() - created.getTime() : 0;
+    const reasoningMs = chat.messages.reduce((n, m) => n + (Number(m.reasoningMs) || 0), 0);
+
+    const rows = [
+      ['Провайдер', escapeHtml(provider.name || provider.id)],
+      ['Модель', escapeHtml(model)],
+      ['Режим', state.mode === 'plan' ? 'Plan' : 'Build'],
+      ['Сообщений', `${userMsgs} от тебя · ${chat.messages.length - userMsgs} от модели`],
+      ['Действий с файлами', formatNumber(toolCalls)],
+      ['Запросов к API', formatNumber(u.requests)],
+      ['Токенов на входе', formatNumber(u.prompt)],
+      ['Токенов на выходе', formatNumber(u.completion)],
+      ['Из кэша', u.cached ? formatNumber(u.cached) : '—'],
+      ['Время размышления', reasoningMs ? formatDuration(reasoningMs) : '—'],
+      ['Цена сессии', pricing ? formatCost(cost) : '—'],
+      ['Начало сессии', created ? created.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'],
+      ['Длительность', created ? formatDuration(elapsed) : '—']
+    ];
+
+    body.innerHTML = `
+      <div class="session-context">
+        <div class="session-context-head">
+          <span>Контекстное окно</span>
+          <span class="session-context-pct">${pct}%</span>
+        </div>
+        <div class="session-context-bar"><span style="width:${pct}%"></span></div>
+        <div class="session-context-note">${formatNumber(contextUsed)} / ${formatNumber(windowSize)} токенов</div>
+      </div>
+      <div class="session-rows">
+        ${rows.map(([k, v]) => `<div class="session-row"><span class="session-key">${k}</span><span class="session-val">${v}</span></div>`).join('')}
+      </div>
+    `;
+  }
+
+  function toggleSessionPanel(force) {
+    if (!dom.sessionPanel) return;
+    const show = typeof force === 'boolean' ? force : dom.sessionPanel.classList.contains('hidden');
+    dom.sessionPanel.classList.toggle('hidden', !show);
+    dom.btnSessionStats?.setAttribute('aria-expanded', show ? 'true' : 'false');
+    if (show) updateSessionPanel();
   }
 
   function scrollMessagesToBottom(smooth = false) {
@@ -626,7 +835,6 @@
             id: String(p.id),
             name: String(p.name || 'Проект'),
             path: String(p.path || ''),
-            notes: String(p.notes || ''),
             createdAt: p.createdAt || nowISO(),
             updatedAt: p.updatedAt || p.createdAt || nowISO()
           }));
@@ -652,6 +860,9 @@
         }
         if (typeof parsed.sidebarCollapsed === 'boolean') {
           state.sidebarCollapsed = parsed.sidebarCollapsed;
+        }
+        if (Number.isFinite(Number(parsed.sidebarWidth))) {
+          state.sidebarWidth = Math.min(420, Math.max(200, Number(parsed.sidebarWidth)));
         }
       }
     } catch (e) {
@@ -696,7 +907,8 @@
       activeChatId: state.activeChatId,
       mode: state.mode,
       activeBgIndex: state.activeBgIndex,
-      sidebarCollapsed: state.sidebarCollapsed
+      sidebarCollapsed: state.sidebarCollapsed,
+      sidebarWidth: state.sidebarWidth
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -1002,8 +1214,67 @@
       return;
     }
 
-    for (const chat of filtered) {
-      const item = document.createElement('div');
+    // Group by project so a long history stays navigable. "Без проекта" comes
+    // last; each group is a collapsible section.
+    const groups = [];
+    const projectById = new Map((state.projects || []).map(p => [p.id, p]));
+    if (!state.activeProjectId) {
+      const buckets = new Map();
+      for (const chat of filtered) {
+        const key = chat.projectId && projectById.has(chat.projectId) ? chat.projectId : '';
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(chat);
+      }
+      const ordered = [...buckets.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : 0));
+      for (const key of ordered) {
+        groups.push({
+          id: key,
+          name: key ? (projectById.get(key)?.name || 'Проект') : 'Без проекта',
+          path: key ? (projectById.get(key)?.path || '') : '',
+          chats: buckets.get(key)
+        });
+      }
+    } else {
+      const p = projectById.get(state.activeProjectId);
+      groups.push({ id: state.activeProjectId, name: p?.name || 'Проект', path: p?.path || '', chats: filtered });
+    }
+
+    for (const group of groups) {
+      const collapsed = !!state.collapsedProjects[group.id];
+      const groupEl = document.createElement('div');
+      groupEl.className = 'chat-group' + (collapsed ? ' collapsed' : '');
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'chat-group-head';
+      head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      head.innerHTML = `
+        <span class="chat-group-chevron" aria-hidden="true"></span>
+        <span class="chat-group-name"></span>
+        <span class="chat-group-count"></span>
+      `;
+      head.querySelector('.chat-group-name').textContent = group.name;
+      head.querySelector('.chat-group-count').textContent = String(group.chats.length);
+      head.title = group.path || group.name;
+      head.addEventListener('click', () => {
+        state.collapsedProjects[group.id] = !state.collapsedProjects[group.id];
+        saveStore();
+        renderChatList();
+      });
+      groupEl.appendChild(head);
+
+      if (!collapsed) {
+        for (const chat of group.chats) {
+          groupEl.appendChild(createChatItem(chat));
+        }
+      }
+      dom.chatList.appendChild(groupEl);
+    }
+    return;
+  }
+
+  function createChatItem(chat) {
+    const item = document.createElement('div');
       item.className = 'chat-item' + (chat.id === state.activeChatId ? ' active' : '');
       item.dataset.chatId = chat.id;
       item.tabIndex = 0;
@@ -1033,6 +1304,12 @@
         openChat(chat.id);
       });
 
+      // Right-click: rename / export / import / delete
+      item.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openChatCtxMenu(chat.id, e.clientX, e.clientY);
+      });
+
       item.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -1046,8 +1323,7 @@
         deleteChat(chat.id);
       });
 
-      dom.chatList.appendChild(item);
-    }
+    return item;
   }
 
   function renderActiveChat() {
@@ -1107,17 +1383,24 @@
     return { reasoning: '', visible: src };
   }
 
-  function renderReasoningBlock(reasoning, isStreaming, displayText = null) {
+  function renderReasoningBlock(reasoning, isStreaming, displayText = null, reasoningMs = 0) {
     const text = String(reasoning || '').trim();
     if (!text) return '';
     const shown = displayText !== null ? String(displayText) : text;
     const openAttr = isStreaming ? ' open' : '';
     const streamingAttr = isStreaming ? ' data-streaming="1"' : '';
+    // The elapsed time belongs to the thinking block only — tool cards show
+    // their own durations, so the summary stays quiet after it finishes.
+    const secs = Number(reasoningMs) > 0 ? Math.max(1, Math.round(Number(reasoningMs) / 1000)) : 0;
+    const timeHtml = isStreaming
+      ? '<span class="reasoning-time" data-reasoning-live="1"></span>'
+      : (secs ? `<span class="reasoning-time">${secs} с</span>` : '');
     return `
       <details class="reasoning-block"${openAttr}${streamingAttr}>
         <summary class="reasoning-summary">
           <span class="reasoning-summary-icon" aria-hidden="true"></span>
-          <span>${isStreaming ? 'Размышление...' : 'Размышление'}</span>
+          <span class="reasoning-title">${isStreaming ? 'Размышление…' : 'Размышление'}</span>
+          ${timeHtml}
         </summary>
         <div class="reasoning-content markdown-body">${renderMarkdown(shown)}</div>
       </details>
@@ -1226,22 +1509,50 @@
     return detail ? `<pre>${escapeHtml(detail)}</pre>` : '<div class="tool-event-empty">Нет деталей</div>';
   }
 
+  function toolEventIcon(name) {
+    switch (name) {
+      case 'read_file':
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M7 3h7l5 5v13H7V3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      case 'write_file':
+      case 'edit_file':
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M4 20h4l10.2-10.2a1 1 0 0 0 0-1.4L15.6 5.8a1 1 0 0 0-1.4 0L4 16v4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      case 'list_dir':
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      case 'search_in_files':
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.6"/><path d="M16.2 16.2 20 20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      case 'run_command':
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="15" rx="2.5" stroke="currentColor" stroke-width="1.5"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      case 'ask_questions':
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.5"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.3 2.2c-.6.3-1 .9-1 1.6v.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="16.6" r="0.9" fill="currentColor"/></svg>';
+      default:
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.5"/></svg>';
+    }
+  }
+
   function renderToolEvents(events) {
     const list = Array.isArray(events) ? events : [];
     if (!list.length) return '';
     const items = list.map(ev => {
       const status = ev.status || 'done';
-      const statusText = status === 'running' ? 'выполняется' : (status === 'error' ? 'ошибка' : 'готово');
+      // "готово" is redundant noise: a finished card simply stops spinning.
+      // Only failures keep a word, and finished cards show their duration.
+      const statusText = status === 'running'
+        ? '<span class="tool-spinner" aria-hidden="true"></span>'
+        : (status === 'error' ? 'ошибка' : '');
       const label = escapeHtml(ev.label || toolActionLabel(ev.name, ev.args || {}));
       const detailHtml = renderToolDetailHtml(ev);
       const openAttr = '';
       const idAttr = ev.id ? ` data-tool-id="${escapeHtml(ev.id)}"` : '';
+      const ms = Number(ev.durationMs) || 0;
+      const dur = ms > 0 ? `<span class="tool-event-time">${ms < 1000 ? ms + ' мс' : (ms / 1000).toFixed(1) + ' с'}</span>` : '';
       return `
         <details class="tool-event tool-event-${escapeHtml(status)}"${idAttr}${openAttr}>
           <summary class="tool-event-summary">
-            <span class="tool-event-chevron" aria-hidden="true"></span>
+            <span class="tool-event-icon" aria-hidden="true">${toolEventIcon(ev.name)}</span>
             <span class="tool-event-label">${label}</span>
+            ${dur}
             <span class="tool-event-status">${statusText}</span>
+            <span class="tool-event-chevron" aria-hidden="true"></span>
           </summary>
           <div class="tool-event-detail">${detailHtml}</div>
         </details>
@@ -1250,13 +1561,37 @@
     return `<div class="tool-events">${items}</div>`;
   }
 
+  // Questions render as a popup anchored to the bottom of the chat (like a
+  // wizard): one question at a time, and after answering, the next one slides
+  // in. Answering the last one submits the whole set.
   function renderQuestionBlock(q) {
     if (!q) return '';
     const questions = Array.isArray(q.questions) ? q.questions : [];
     const answered = !!q.answered;
     const title = escapeHtml(q.title || 'Вопросы');
-    const body = questions.map((item, qi) => {
-      const qid = String(item.id || ('q' + (qi + 1)));
+    const drafts = (state.questionDrafts && state.questionDrafts[q.id]) || {};
+
+    // First unanswered question is the one on screen (the wizard may also have
+    // advanced manually via `_step`).
+    let currentIndex = 0;
+    if (!answered) {
+      const idx = questions.findIndex(item => {
+        const qid = String(item.id || '');
+        return !(drafts[qid] || (q.answers && q.answers[qid]));
+      });
+      currentIndex = idx === -1 ? 0 : idx;
+      if (Number.isInteger(q._step) && questions[q._step]) currentIndex = q._step;
+    }
+
+    const dots = questions.length > 1
+      ? `<div class="question-dots" aria-hidden="true">${questions.map((_, i) =>
+          `<span class="question-dot${i === currentIndex ? ' active' : ''}${answered ? ' done' : ''}"></span>`).join('')}</div>`
+      : '';
+
+    const item = questions[currentIndex] || null;
+    let itemHtml = '';
+    if (item) {
+      const qid = String(item.id || ('q' + (currentIndex + 1)));
       const qText = escapeHtml(item.question || item.text || 'Вопрос');
       const opts = Array.isArray(item.options) ? item.options : [];
       const rec = item.recommended != null ? String(item.recommended) : '';
@@ -1264,15 +1599,14 @@
         const oid = String(opt.id || ('o' + (oi + 1)));
         const label = escapeHtml(opt.label || opt.text || String(opt));
         const isRec = rec && (rec === oid || rec === String(oi) || rec === opt.label || rec === opt.text);
-        const draft = state.questionDrafts?.[q.id]?.[qid];
         const labelOfOpt = opt.label || opt.text || oid;
         const selected = answered && q.answers
           ? q.answers[qid] === labelOfOpt
-          : draft === labelOfOpt;
+          : drafts[qid] === labelOfOpt;
         const cls = `question-option${isRec ? ' recommended' : ''}${selected ? ' selected' : ''}`;
         const recBadge = isRec ? '<span class="question-rec">Рекомендую</span>' : '';
         const disabled = answered ? ' disabled' : '';
-        return `<button type="button" class="${cls}" aria-pressed="${selected ? 'true' : 'false'}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(opt.label || opt.text || String(opt))}"${disabled}>${label}${recBadge}</button>`;
+        return `<button type="button" class="${cls}" aria-pressed="${selected ? 'true' : 'false'}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(labelOfOpt)}"${disabled}>${label}${recBadge}</button>`;
       }).join('');
       const custom = !answered ? `
         <div class="question-custom">
@@ -1281,20 +1615,30 @@
       const answerLine = answered && q.answers && q.answers[qid]
         ? `<div class="question-answered">Ответ: ${escapeHtml(String(q.answers[qid]))}</div>`
         : '';
-      return `
+      itemHtml = `
         <div class="question-item">
           <div class="question-text">${qText}</div>
           <div class="question-options">${optionsHtml || '<div class="question-empty">Нет вариантов</div>'}</div>
           ${custom}
           ${answerLine}
         </div>`;
-    }).join('');
+    }
 
-    const submit = !answered ? `<div class="question-actions"><button type="button" class="question-submit" data-question-submit="${escapeHtml(q.id)}">Ответить</button></div>` : '';
+    const isLast = currentIndex >= questions.length - 1;
+    const submit = !answered
+      ? `<div class="question-actions">
+           <span class="question-step">${questions.length > 1 ? `Вопрос ${currentIndex + 1} из ${questions.length}` : ''}</span>
+           <button type="button" class="question-submit" data-question-submit="${escapeHtml(q.id)}">${isLast ? 'Ответить' : 'Далее'}</button>
+         </div>`
+      : '';
+
     return `
-      <div class="question-block${answered ? ' answered' : ''}" data-question-block="${escapeHtml(q.id)}">
-        <div class="question-title">${title}</div>
-        ${body}
+      <div class="question-block question-popup${answered ? ' answered' : ''}" data-question-block="${escapeHtml(q.id)}" data-question-index="${currentIndex}">
+        <div class="question-popup-head">
+          <div class="question-title">${title}</div>
+          ${dots}
+        </div>
+        ${itemHtml}
         ${submit}
       </div>`;
   }
@@ -1398,7 +1742,7 @@
         visible = extracted.visible;
       }
       const isStreaming = !!msg.pending || (state.isGenerating && state._streamingMsg && state._streamingMsg.id === msg.id);
-      const reasoningHtml = renderReasoningBlock(reasoning, !!isStreaming && !!reasoning);
+      const reasoningHtml = renderReasoningBlock(reasoning, !!isStreaming && !!reasoning, null, msg.reasoningMs || 0);
       const timelineHtml = renderTimeline(msg, { isStreaming, hasReasoning: !!reasoning });
       if (timelineHtml !== null) {
         bubble.innerHTML = `${reasoningHtml}${timelineHtml}`;
@@ -1414,6 +1758,42 @@
 
     body.appendChild(meta);
     body.appendChild(bubble);
+
+    // User messages can be copied too (people re-use their own prompts).
+    if (msg.role === 'user') {
+      const actions = document.createElement('div');
+      actions.className = 'message-actions message-actions-user';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'message-action-btn';
+      copyBtn.title = 'Скопировать сообщение';
+      copyBtn.setAttribute('aria-label', 'Скопировать сообщение');
+      copyBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M7 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.6"/></svg><span>Копировать</span>';
+      copyBtn.addEventListener('click', async () => {
+        const src = typeof msg.displayContent === 'string' ? msg.displayContent : String(msg.content || '');
+        const ok = await copyToClipboard(src);
+        const label = copyBtn.querySelector('span');
+        if (!ok) { showToast('Не удалось скопировать'); return; }
+        copyBtn.classList.add('copied');
+        if (label) label.textContent = 'Скопировано';
+        setTimeout(() => { copyBtn.classList.remove('copied'); if (label) label.textContent = 'Копировать'; }, 1400);
+      });
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'message-action-btn';
+      editBtn.title = 'Вернуть текст в поле ввода';
+      editBtn.setAttribute('aria-label', 'Вернуть текст в поле ввода');
+      editBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4l10.2-10.2a1 1 0 0 0 0-1.4L15.6 5.8a1 1 0 0 0-1.4 0L4 16v4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Изменить</span>';
+      editBtn.addEventListener('click', () => {
+        const src = typeof msg.displayContent === 'string' ? msg.displayContent : String(msg.content || '');
+        dom.promptInput.value = src;
+        dom.promptInput.dispatchEvent(new Event('input'));
+        dom.promptInput.focus();
+      });
+      actions.appendChild(copyBtn);
+      actions.appendChild(editBtn);
+      body.appendChild(actions);
+    }
 
     // Reply-level actions (assistant only, not while streaming).
     if (msg.role === 'assistant' && !msg.pending && msg.content) {
@@ -1437,6 +1817,18 @@
         }, 1400);
       });
       actions.appendChild(copyBtn);
+
+      // Rollback: cut the conversation back to before this answer and
+      // optionally undo the file edits the agent made while producing it.
+      const rollbackBtn = document.createElement('button');
+      rollbackBtn.type = 'button';
+      rollbackBtn.className = 'message-action-btn';
+      rollbackBtn.title = 'Откатить чат до этого ответа';
+      rollbackBtn.setAttribute('aria-label', 'Откатить чат до этого ответа');
+      rollbackBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 7H5v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 11a7 7 0 1 1 1.4 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Откатить</span>';
+      rollbackBtn.addEventListener('click', () => rollbackToMessage(msg.id));
+      actions.appendChild(rollbackBtn);
+
       body.appendChild(actions);
     }
 
@@ -1444,10 +1836,43 @@
     return el;
   }
 
+  // Custom "answer finished" toast (top-left, slides in with easing).
+  function notifyAnswerReady(msg) {
+    const model = state.settings.model || 'модель';
+    const tools = Array.isArray(msg?.toolEvents) ? msg.toolEvents.length : 0;
+    const seconds = msg?.reasoningMs ? Math.round(msg.reasoningMs / 1000) : 0;
+    const bits = [model];
+    if (seconds) bits.push(`думала ${seconds} с`);
+    if (tools) bits.push(`${tools} ${plural(tools, 'действие', 'действия', 'действий')}`);
+    document.body.classList.add('answer-ready-pulse');
+    setTimeout(() => document.body.classList.remove('answer-ready-pulse'), 900);
+    showToast(`Готово · ${bits.join(' · ')}`, 3200);
+  }
+
   function stopReasoningInterpolator(bubble) {
     if (bubble && bubble._reasonRaf) {
       cancelAnimationFrame(bubble._reasonRaf);
       bubble._reasonRaf = 0;
+    }
+  }
+
+  function startReasoningClock(bubble) {
+    if (!bubble || bubble._reasonClock) return;
+    const started = Date.now();
+    bubble._reasonClock = setInterval(() => {
+      const el = bubble.querySelector('[data-reasoning-live]');
+      if (!el) return;
+      const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
+      el.textContent = `${secs} с`;
+    }, 500);
+  }
+
+  function stopReasoningClock(bubble) {
+    if (bubble && bubble._reasonClock) {
+      clearInterval(bubble._reasonClock);
+      bubble._reasonClock = 0;
+      const el = bubble.querySelector('[data-reasoning-live]');
+      if (el) el.removeAttribute('data-reasoning-live');
     }
   }
 
@@ -1489,6 +1914,8 @@
 
   function syncReasoningInterpolation(bubble, reason, isStreaming) {
     if (!bubble) return;
+    if (isStreaming) startReasoningClock(bubble);
+    else stopReasoningClock(bubble);
     const target = String(reason || '');
     bubble._reasonTarget = target;
     const reasonEl = bubble.querySelector('.reasoning-content');
@@ -1521,7 +1948,7 @@
   }
 
   function updateMessageElement(messageId, content, { pending = false, error = false, reasoning = '' } = {}) {
-    const el = dom.messageList.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+    const el = dom.messageList.querySelector(`[data-message-id="${cssEscape(messageId)}"]`);
     if (!el) return;
 
     if (error) el.classList.add('error');
@@ -1648,6 +2075,249 @@
     renderActiveChat();
     closeSidebarOnMobile();
     scrollMessagesToBottom(false);
+  }
+
+  // --------------------------------------------------
+  // CHAT ROLLBACK / EXPORT / IMPORT / CONTEXT MENU
+  // --------------------------------------------------
+  function lastFileToolEvents(msg) {
+    const events = Array.isArray(msg?.toolEvents) ? msg.toolEvents : [];
+    return events
+      .filter(ev => ev && (ev.name === 'write_file' || ev.name === 'edit_file') && ev.args && ev.args.path)
+      .map(ev => ({
+        name: ev.name,
+        path: ev.args.path,
+        oldText: ev.name === 'edit_file' ? (ev.args.oldText ?? '') : '',
+        newText: ev.args.newText ?? ev.args.content ?? ''
+      }));
+  }
+
+  // Undo file changes made while producing `msg` (reverse order, best effort).
+  async function revertToolFileChanges(msg) {
+    const changes = lastFileToolEvents(msg);
+    if (!changes.length) return { reverted: 0, failed: 0 };
+    const projectPath = getActiveProjectPath();
+    if (!projectPath || !window.femboy?.fs) return { reverted: 0, failed: changes.length, reason: 'no-folder' };
+
+    let reverted = 0;
+    let failed = 0;
+    for (const change of [...changes].reverse()) {
+      try {
+        if (change.name === 'write_file') {
+          // The file was created/overwritten; empty it back to the original
+          // content if it existed, otherwise leave it (we cannot know).
+          if (change.oldText) {
+            await window.femboy.fs.writeFile({ projectPath, path: change.path, content: change.oldText });
+            reverted++;
+          }
+        } else {
+          await window.femboy.fs.editFile({
+            projectPath,
+            path: change.path,
+            oldText: change.newText,
+            newText: change.oldText,
+            replaceAll: true
+          });
+          reverted++;
+        }
+      } catch {
+        failed++;
+      }
+    }
+    return { reverted, failed };
+  }
+
+  async function rollbackToMessage(messageId) {
+    const chat = getActiveChat();
+    if (!chat) return;
+    const idx = chat.messages.findIndex(m => m.id === messageId);
+    if (idx === -1) return;
+
+    const removed = chat.messages.slice(idx);
+    const nextUser = removed.find(m => m.role === 'user');
+    const hasFileChanges = removed.some(m => Array.isArray(m.toolEvents) && lastFileToolEvents(m).length);
+    const after = chat.messages.slice(0, idx);
+    const questionFuture = removed.some(m => Array.isArray(m.questions) && m.questions.length);
+
+    const result = await openConfirm({
+      title: 'Откатить чат?',
+      text: [
+        `Будут удалены ${removed.length} ${plural(removed.length, 'сообщение', 'сообщения', 'сообщений')} — всё, начиная с этого ответа.`,
+        hasFileChanges ? 'Агент менял файлы в этом отрезке — изменения можно откатить вместе с чатом.' : '',
+        questionFuture ? 'Неотвеченные вопросы в этом отрезке будут отменены.' : ''
+      ].filter(Boolean).join(' '),
+      okLabel: 'Откатить',
+      danger: true,
+      checkbox: hasFileChanges ? { label: 'Также откатить изменения файлов', checked: true } : null
+    });
+    if (!result.ok) return;
+
+    if (result.checked && hasFileChanges) {
+      for (const m of [...removed].reverse()) {
+        await revertToolFileChanges(m);
+      }
+      showToast('Изменения файлов откачены');
+    }
+
+    if (state.isGenerating && state._streamingChat === chat) {
+      state.abortRequested = true;
+      try { await window.femboy?.chat?.abort?.(state.activeRequestId); } catch { /* ignore */ }
+      state.isGenerating = false;
+      syncGeneratingUI();
+    }
+    cancelPendingQuestions('aborted');
+
+    chat.messages = after;
+    chat.updatedAt = nowISO();
+    if (!chat.title || chat.title === 'Новый чат') {
+      chat.title = truncate(String(nextUser?.displayContent || nextUser?.content || '').trim() || 'Новый чат', 46);
+    }
+    saveStore();
+    renderChatList();
+    renderActiveChat();
+    updateSessionPanel();
+    showToast(`Откат на ${removed.length} ${plural(removed.length, 'сообщение', 'сообщения', 'сообщений')} назад`);
+  }
+
+  function plural(n, one, few, many) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+    return many;
+  }
+
+  function downloadTextFile(filename, text, mime = 'application/json') {
+    try {
+      const blob = new Blob([text], { type: mime + ';charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return true;
+    } catch (e) {
+      console.warn('download failed', e);
+      return false;
+    }
+  }
+
+  function safeFileName(name) {
+    return String(name || 'chat').replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 60) || 'chat';
+  }
+
+  function exportChat(chatId, format = 'json') {
+    const chat = state.chats.find(c => c.id === chatId);
+    if (!chat) return;
+    const base = safeFileName(chat.title);
+    if (format === 'md') {
+      const lines = [`# ${chat.title || 'Чат'}`, ''];
+      for (const m of chat.messages) {
+        const who = m.role === 'user' ? '**Ты**' : '**Femboy Code**';
+        const text = typeof m.displayContent === 'string' ? m.displayContent : String(m.content || '');
+        lines.push(`${who} · ${formatTime(m.createdAt)}`, '', text, '');
+      }
+      downloadTextFile(`${base}.md`, lines.join('\n'), 'text/markdown');
+    } else {
+      const payload = {
+        format: 'femboy-code-chat',
+        version: 1,
+        exportedAt: nowISO(),
+        chat: serializeChats([chat])[0]
+      };
+      downloadTextFile(`${base}.json`, JSON.stringify(payload, null, 2));
+    }
+    showToast('Чат экспортирован');
+  }
+
+  function importChatFromFile() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const raw = await readFileAsText(file);
+        const parsed = JSON.parse(raw);
+        const source = parsed?.chat || (Array.isArray(parsed) ? parsed[0] : parsed);
+        if (!source || !Array.isArray(source.messages)) throw new Error('Неверный формат файла');
+
+        // Fresh ids so an import never overwrites an existing chat.
+        const chat = {
+          ...source,
+          id: uid(),
+          title: String(source.title || 'Импортированный чат'),
+          projectId: '',
+          createdAt: source.createdAt || nowISO(),
+          updatedAt: nowISO(),
+          messages: source.messages.map(m => ({
+            ...m,
+            id: m.id || (uid() + '_m'),
+            content: restoreMessageContent(m).content
+          }))
+        };
+        state.chats.unshift(chat);
+        state.activeChatId = chat.id;
+        saveStore();
+        renderChatList();
+        renderActiveChat();
+        showToast('Чат импортирован');
+      } catch (e) {
+        showToast('Не удалось импортировать: ' + (e?.message || 'ошибка чтения'));
+      }
+    });
+    input.click();
+  }
+
+  function openChatCtxMenu(chatId, x, y) {
+    const menu = dom.chatCtxMenu;
+    if (!menu) return;
+    menu.dataset.chatId = chatId;
+    menu.classList.remove('hidden');
+    // Keep the menu inside the window.
+    const rect = menu.getBoundingClientRect();
+    const left = Math.min(x, window.innerWidth - rect.width - 8);
+    const top = Math.min(y, window.innerHeight - rect.height - 8);
+    menu.style.left = Math.max(8, left) + 'px';
+    menu.style.top = Math.max(8, top) + 'px';
+    const first = menu.querySelector('.ctx-item');
+    if (first) first.focus();
+  }
+
+  function closeChatCtxMenu() {
+    dom.chatCtxMenu?.classList.add('hidden');
+  }
+
+  async function handleChatCtxAction(action) {
+    const chatId = dom.chatCtxMenu?.dataset.chatId || '';
+    const chat = state.chats.find(c => c.id === chatId);
+    closeChatCtxMenu();
+    if (!chat) return;
+
+    if (action === 'rename') {
+      const res = await openConfirm({
+        title: 'Переименовать чат',
+        text: 'Новое название чата.',
+        okLabel: 'Сохранить',
+        input: { value: chat.title || '', placeholder: 'Название чата' }
+      });
+      if (!res.ok) return;
+      chat.title = res.value || chat.title || 'Новый чат';
+      chat.titleLocked = true; // do not let auto-title overwrite it
+      chat.updatedAt = nowISO();
+      saveStore();
+      renderChatList();
+      renderActiveChat();
+      return;
+    }
+    if (action === 'export') return exportChat(chatId, 'json');
+    if (action === 'export-md') return exportChat(chatId, 'md');
+    if (action === 'import') return importChatFromFile();
+    if (action === 'delete') return deleteChat(chatId);
   }
 
   async function deleteChat(chatId) {
@@ -1847,13 +2517,14 @@
   }
 
   function setModelSuggestions(providerId, extraModels = []) {
-    const provider = getProviderById(providerId);
-    const models = [...new Set([...(provider.models || []), ...(extraModels || [])])].filter(Boolean);
+    // No preset lists: the only models shown are the ones the provider returns
+    // for this key/URL, plus the user's own custom ID.
+    const models = [...new Set([...(extraModels || [])])].filter(Boolean);
     dom.settingModelSelect.innerHTML = '';
 
     const placeholder = document.createElement('option');
     placeholder.value = '';
-    placeholder.textContent = models.length ? '— Выбрать модель —' : '— Нет списка (впиши вручную) —';
+    placeholder.textContent = models.length ? '— Выбрать модель —' : '— Список пуст: нажми «Обновить список» —';
     dom.settingModelSelect.appendChild(placeholder);
 
     for (const m of models) {
@@ -1867,8 +2538,8 @@
 
     // Also update datalist-like hint
     dom.modelHint.textContent = models.length
-      ? `Доступно в списке: ${models.length}. Можно выбрать или вписать вручную.`
-      : 'Список моделей пуст — впиши модель вручную или нажми «Загрузить модели».';
+      ? `Доступно моделей: ${models.length} (по твоему ключу).`
+      : 'Список пуст — проверь ключ/URL и нажми «Обновить список».';
 
     // Keep composer model list in sync (presets/fallback)
     if (models.length > 0) {
@@ -1886,22 +2557,16 @@
 
   function setModelFieldMode(providerId) {
     const isCustom = providerId === 'custom';
-    const modelField = document.getElementById('modelField');
-    if (modelField) modelField.classList.toggle('custom-provider', isCustom);
-    // The manual model input is always available: the picker list may be
-    // incomplete or the provider may not support /models at all.
-    dom.settingModel.style.display = '';
-    dom.settingModelSelect.style.display = '';
-    dom.btnLoadModels.style.display = '';
+    // Supported providers get their list straight from their API, so the manual
+    // ID input is only meaningful for Custom endpoints.
+    if (dom.modelCustomField) dom.modelCustomField.classList.toggle('is-hidden', !isCustom);
+    dom.modelHint.textContent = isCustom
+      ? 'Custom-провайдер: впиши ID модели вручную.'
+      : 'Модели загружаются с API провайдера по твоему ключу.';
     if (isCustom) {
-      dom.modelHint.textContent = 'Для кастомного провайдера укажи модель вручную.';
       dom.settingModel.placeholder = 'model-name';
-    } else {
-      dom.modelHint.textContent = 'Модели загружаются через API провайдера. Можно вписать вручную.';
-      // show loading placeholder while fetch happens
-      if (dom.settingModelSelect.options.length <= 1) {
-        dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей... —</option>';
-      }
+    } else if (dom.settingModelSelect.options.length <= 1) {
+      dom.settingModelSelect.innerHTML = '<option value="">— Загрузка моделей... —</option>';
     }
   }
 
@@ -1926,10 +2591,12 @@
     if (dom.apiKeyField) dom.apiKeyField.classList.toggle('is-hidden', !needsKey);
 
     if (applyPreset) {
-      state.availableModels = [...(provider.models || [])];
+      // Switching provider: the list belongs to the previous one, drop it and
+      // fetch the real one for this provider/key.
+      state.availableModels = [];
       state.availableModelsProviderId = provider.id;
     }
-    setModelSuggestions(provider.id);
+    setModelSuggestions(provider.id, state.availableModelsProviderId === provider.id ? state.availableModels : []);
     updateProviderHint(provider.id);
     setModelFieldMode(provider.id);
 
@@ -2188,7 +2855,7 @@
     };
 
     saveStore();
-    state.availableModels = [...(provider.models || [])];
+    state.availableModels = [];
     state.availableModelsProviderId = provider.id;
     applySettingsToUI();
     closeSettings({ keepChanges: true });
@@ -2198,63 +2865,14 @@
 
   // One-click sanity check: can we actually reach the provider with the key
   // and see the configured model in its list?
-  async function testConnection() {
-    const providerId = dom.settingProvider.value || 'custom';
-    const provider = getProviderById(providerId);
-    const baseUrl = (dom.settingBaseUrl.value.trim() || provider.baseUrl || '').replace(/\/+$/, '');
-    const apiKey = dom.settingApiKey.value.trim();
-    const model = dom.settingModel.value.trim();
-    const btn = dom.btnTestConnection;
-    const hint = dom.modelHint;
-    const originalLabel = btn ? btn.textContent : '';
-
-    if (!baseUrl) { showToast('Укажи Base URL'); return; }
-    if (!apiKey && providerId !== 'ollama' && providerId !== 'lmstudio') {
-      showToast('Сначала вставь API-ключ');
-      return;
-    }
-
-    if (btn) { btn.disabled = true; btn.textContent = 'Проверяю...'; }
-    if (hint) hint.textContent = 'Проверяю подключение...';
-    try {
-      const result = await window.femboy.models.list({
-        provider: provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
-        baseUrl,
-        apiKey
-      });
-      const models = Array.isArray(result?.models) ? result.models : [];
-      if (!models.length) {
-        if (hint) hint.textContent = 'Подключение работает, но провайдер не вернул список моделей.';
-        showToast('Связь есть, модели не найдены');
-        return;
-      }
-      const known = models.some(m => m === model);
-      if (hint) {
-        hint.textContent = model
-          ? (known
-            ? `Подключение работает. Модель «${model}» доступна (всего ${models.length}).`
-            : `Подключение работает, но модели «${model}» нет в списке (всего ${models.length}). Проверь имя.`)
-          : `Подключение работает. Доступно моделей: ${models.length}. Выбери модель.`;
-      }
-      showToast(known || !model ? 'Подключение работает' : 'Модель не найдена в списке');
-      if (models.length) {
-        state.availableModels = [...new Set([...(provider.models || []), ...models])].sort((a, b) => a.localeCompare(b));
-        state.availableModelsProviderId = providerId;
-        setModelSuggestions(providerId, state.availableModels);
-        syncModelSelectToInput();
-        syncSettingsModelPicker();
-      }
-    } catch (err) {
-      const msg = (err && err.message) ? err.message : String(err);
-      if (hint) hint.textContent = `Не удалось подключиться: ${msg}`;
-      showToast('Подключение не удалось');
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = originalLabel || 'Проверить'; }
-    }
-  }
-
-  function resetSettings() {
-    if (!confirm('Сбросить настройки к значениям по умолчанию?')) return;
+  async function resetSettings() {
+    const resetOk = await openConfirm({
+      title: 'Сбросить настройки?',
+      text: 'Провайдер, ключ, модель и системный промпт вернутся к значениям по умолчанию.',
+      okLabel: 'Сбросить',
+      danger: true
+    });
+    if (!resetOk.ok) return;
     state.settings = { ...DEFAULT_SETTINGS, modelByProvider: {}, apiKeyByProvider: {} };
     state.availableModels = [];
     state.availableModelsProviderId = null;
@@ -2267,11 +2885,13 @@
   function getAvailableModelsForCurrentProvider() {
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
     const current = String(state.settings.model || '').trim();
-    const ownPresets = Array.isArray(provider.models) ? provider.models : [];
+    const isCustom = provider.id === 'custom';
     const cached = (state.availableModelsProviderId === provider.id && Array.isArray(state.availableModels))
       ? state.availableModels
-      : ownPresets;
-    return [...new Set([...(cached.length ? cached : ownPresets), ...(current ? [current] : [])])].filter(Boolean);
+      : [];
+    // Custom endpoints have no list at all — the typed id is the list.
+    if (isCustom && !cached.length) return current ? [current] : [];
+    return [...new Set([...cached, ...(current ? [current] : [])])].filter(Boolean);
   }
 
   function syncComposerModelSelect() {
@@ -2385,15 +3005,12 @@
 
   async function refreshModelsForCurrentProvider({ silent = true } = {}) {
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
-    const presetModels = Array.isArray(provider.models) ? provider.models : [];
 
-    // Reset stale cache when provider changed
+    // Reset stale cache when provider changed (never seed with model presets:
+    // a wrong model id just produces confusing 404s from the provider).
     if (state.availableModelsProviderId !== provider.id) {
-      state.availableModels = [...presetModels];
+      state.availableModels = [];
       state.availableModelsProviderId = provider.id;
-    }
-    if (!state.availableModels.length) {
-      state.availableModels = [...presetModels];
     }
     syncComposerModelSelect();
 
@@ -2413,20 +3030,20 @@
       if (currentProviderId !== provider.id) return;
 
       if (models.length > 0) {
-        const merged = [...new Set([...presetModels, ...models])];
-        state.availableModels = merged;
+        state.availableModels = [...new Set(models)].sort((a, b) => a.localeCompare(b));
         state.availableModelsProviderId = provider.id;
+        state.modelsError = '';
       } else {
-        state.availableModels = [...presetModels];
-        state.availableModelsProviderId = provider.id;
+        state.modelsError = 'Провайдер вернул пустой список моделей';
       }
+      setModelSuggestions(provider.id, state.availableModels);
+      syncModelSelectToInput();
+      syncSettingsModelPicker();
       syncComposerModelSelect();
     } catch (e) {
       if (!silent) console.warn('Model refresh failed:', e);
-      if (state.availableModelsProviderId !== provider.id || !state.availableModels.length) {
-        state.availableModels = [...presetModels];
-        state.availableModelsProviderId = provider.id;
-      }
+      state.modelsError = (e && e.message) ? e.message : String(e);
+      setModelSuggestions(provider.id, state.availableModels || []);
       syncComposerModelSelect();
     }
   }
@@ -2483,7 +3100,7 @@
         return;
       }
 
-      const merged = [...new Set([...(provider.models || []), ...models])].sort((a,b) => a.localeCompare(b));
+      const merged = [...new Set(models)].sort((a,b) => a.localeCompare(b));
       dom.settingModelSelect.innerHTML = '';
       const placeholder = document.createElement('option');
       placeholder.value = '';
@@ -2554,6 +3171,28 @@
     return m ? m[1] : '';
   }
 
+  // Images and files copied in Explorer/Finder/screenshot tools arrive here as
+  // clipboard items; the file picker pipeline is reused so limits, downscaling
+  // and text extraction all behave identically.
+  async function handlePasteEvent(e) {
+    if (!e.clipboardData) return;
+    const items = Array.from(e.clipboardData.items || []);
+    const files = [];
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (!file) continue;
+      // Screenshots come as "image.png" with no meaningful name.
+      const named = file.name && file.name !== 'image.png'
+        ? file
+        : new File([file], `screenshot-${Date.now()}.${(file.type.split('/')[1] || 'png')}`, { type: file.type });
+      files.push(named);
+    }
+    if (!files.length) return; // plain text paste: keep the default behavior
+    e.preventDefault();
+    await addFiles(files);
+  }
+
   const MAX_ATTACHMENTS = 10;
   const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
@@ -2562,7 +3201,10 @@
     if (e.target) e.target.value = '';
     if (dom.fileInput) dom.fileInput.value = '';
     if (files.length === 0) return;
+    await addFiles(files);
+  }
 
+  async function addFiles(files) {
     for (const file of files) {
       if (state.attachments.length >= MAX_ATTACHMENTS) {
         showToast(`Максимум ${MAX_ATTACHMENTS} вложений на сообщение`);
@@ -2732,7 +3374,6 @@
     const lines = [];
     lines.push(`Project: ${p.name || 'Untitled'}`);
     if (p.path) lines.push(`Path: ${p.path}`);
-    if (p.notes) lines.push(`Notes: ${p.notes}`);
     return lines.join('\n');
   }
 
@@ -3113,6 +3754,8 @@
         };
         response = await window.femboy.chat.requestOnce({ ...payloadBase, body });
         const data = response?.data || {};
+        const agentUsage = usageFromResponse(data);
+        if (agentUsage) recordUsage(chat, agentUsage, assistantMsg);
         const contentBlocks = Array.isArray(data.content) ? data.content : [];
         const textParts = contentBlocks.filter(b => b && b.type === 'text').map(b => b.text || '').join('');
         const thinkingParts = contentBlocks
@@ -3174,6 +3817,7 @@
           assistantMsg.content = finalText;
           scheduleAssistantRender(assistantMsg);
           let result;
+          const _toolStarted = Date.now();
           try {
             result = await executeProjectTool(name, args);
             ev.status = 'done';
@@ -3183,6 +3827,7 @@
             ev.result = { error: String(e?.message || e) };
             result = ev.result;
           }
+          ev.durationMs = Date.now() - _toolStarted;
           scheduleAssistantRender(assistantMsg);
           messages.push({ role: 'tool', tool_call_id: tu.id, name, content: JSON.stringify(result) });
         }
@@ -3200,6 +3845,8 @@
       delete body.stream; // requestOnce sets stream false, but be explicit
       response = await window.femboy.chat.requestOnce({ ...payloadBase, body });
       const data = response?.data || {};
+      const agentUsage = usageFromResponse(data);
+      if (agentUsage) recordUsage(chat, agentUsage, assistantMsg);
       const choice = data?.choices?.[0] || {};
       const msg = choice?.message || {};
       const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
@@ -3261,6 +3908,7 @@
         assistantMsg.content = finalText;
         scheduleAssistantRender(assistantMsg);
         let result;
+        const _toolStarted = Date.now();
         try {
           result = await executeProjectTool(name, args);
           ev.status = 'done';
@@ -3270,6 +3918,7 @@
           ev.result = { error: String(e?.message || e) };
           result = ev.result;
         }
+        ev.durationMs = Date.now() - _toolStarted;
         scheduleAssistantRender(assistantMsg);
         messages.push({
           role: 'tool',
@@ -3348,6 +3997,35 @@
     scheduleAssistantRender(assistantMsg);
     saveStore();
     return { ok: true, answers: qset.answers };
+  }
+
+  // Move the question popup to the next unanswered question of the same set.
+  function advanceQuestionWizard(qsetId) {
+    const chat = getActiveChat();
+    if (!chat) return;
+    for (const m of chat.messages) {
+      if (!Array.isArray(m.questions)) continue;
+      const set = m.questions.find(x => x.id === qsetId);
+      if (!set) continue;
+      const idx = set.questions.findIndex(item => {
+        const qid = String(item.id || '');
+        return !(state.questionDrafts?.[qsetId]?.[qid]);
+      });
+      if (idx === -1) return;
+      set._step = idx;
+      const block = dom.messageList.querySelector(`[data-question-block="${cssEscape(qsetId)}"]`);
+      if (block) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = renderQuestionBlock(set);
+        const nextEl = tmp.firstElementChild;
+        if (nextEl) {
+          nextEl.classList.add('question-popup-enter');
+          block.replaceWith(nextEl);
+        }
+        scrollMessagesToBottom(false);
+      }
+      return;
+    }
   }
 
   let _assistantRenderTimer = null;
@@ -3501,13 +4179,18 @@
         saveStore();
         renderChatList();
         renderActiveChat();
+        updateSessionPanel();
         if (stick) scrollMessagesToBottom(false);
+        if (!state.abortRequested && !assistantMsg.error) notifyAnswerReady(assistantMsg);
       }
       return;
     }
 
     let receivedAny = false;
     let renderPending = false;
+    let streamUsage = null;
+    const _thinkStart = Date.now();
+    let _firstContentAt = 0;
 
     // Full markdown re-render is O(n log n) per tick; adapt the cadence to the
     // answer size so long responses stay smooth instead of pegging the CPU.
@@ -3536,6 +4219,11 @@
       if (!state.activeRequestId && data.requestId) state.activeRequestId = data.requestId;
       if (data.done) return;
 
+      if (data.usage) {
+        recordUsage(chat, data.usage, assistantMsg);
+        streamUsage = data.usage;
+      }
+
       const delta = typeof data.delta === 'string' ? data.delta : '';
       const reasoning = typeof data.reasoning === 'string' ? data.reasoning : '';
       if (!delta && !reasoning) return;
@@ -3545,6 +4233,7 @@
         assistantMsg.reasoning = (assistantMsg.reasoning || '') + reasoning;
       }
       if (delta) {
+        if (!_firstContentAt) _firstContentAt = Date.now();
         assistantMsg.content += delta;
       }
       assistantMsg.pending = false;
@@ -3581,6 +4270,21 @@
           assistantMsg.content = '_Пустой ответ от модели. Проверь модель и настройки API._';
         }
       }
+
+      // Thinking time = from request start to the first visible token.
+      if (assistantMsg.reasoning) {
+        const endThink = _firstContentAt || Date.now();
+        assistantMsg.reasoningMs = Math.max(0, endThink - _thinkStart);
+      }
+      // Providers without a usage block still get an estimate so the panel works.
+      if (!streamUsage && !state.abortRequested) {
+        recordUsage(chat, {
+          prompt: estimateTokens(JSON.stringify(payload.body.messages || [])),
+          completion: estimateTokens(assistantMsg.content || ''),
+          cached: 0
+        }, assistantMsg);
+      }
+      if (!state.abortRequested) notifyAnswerReady(assistantMsg);
 
     } catch (err) {
       assistantMsg.pending = false;
@@ -3876,19 +4580,85 @@
     }
     dom.projectSelect.value = (state.projects || []).some(p => p.id === current) ? current : '';
     if (!dom.projectSelect.value) state.activeProjectId = '';
+
+    // Same listbox UI as the model picker.
+    if (dom.projectPickerList) {
+      dom.projectPickerList.innerHTML = '';
+      const makeItem = (id, name, sub) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'model-picker-item' + (id === current ? ' active' : '');
+        btn.dataset.projectId = id;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', id === current ? 'true' : 'false');
+        const nameEl = document.createElement('span');
+        nameEl.className = 'model-picker-item-name';
+        nameEl.textContent = name;
+        btn.appendChild(nameEl);
+        if (sub) {
+          const subEl = document.createElement('span');
+          subEl.className = 'model-picker-item-sub';
+          subEl.textContent = sub;
+          btn.appendChild(subEl);
+        }
+        btn.addEventListener('click', () => {
+          setActiveProject(id);
+          closeProjectPickerMenu();
+        });
+        dom.projectPickerList.appendChild(btn);
+      };
+      makeItem('', 'Все чаты', '');
+      for (const p of (state.projects || [])) makeItem(p.id, p.name || 'Проект', p.path || '');
+    }
+    if (dom.projectPickerLabel) {
+      const active = (state.projects || []).find(p => p.id === (state.activeProjectId || ''));
+      dom.projectPickerLabel.textContent = active ? (active.name || 'Проект') : 'Все чаты';
+    }
+  }
+
+  function openProjectPickerMenu() {
+    if (!dom.projectPickerMenu) return;
+    renderProjectSelect();
+    positionFixedMenu(dom.projectPickerMenu, dom.btnProjectPicker);
+    dom.projectPickerMenu.classList.remove('hidden');
+    dom.btnProjectPicker?.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeProjectPickerMenu() {
+    dom.projectPickerMenu?.classList.add('hidden');
+    dom.btnProjectPicker?.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleProjectPickerMenu() {
+    if (!dom.projectPickerMenu) return;
+    if (dom.projectPickerMenu.classList.contains('hidden')) openProjectPickerMenu();
+    else closeProjectPickerMenu();
+  }
+
+  function folderNameFromPath(folderPath) {
+    const clean = String(folderPath || '').replace(/[\\/]+$/, '');
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] || '';
   }
 
   function openProjectModal(projectId = null) {
     const p = projectId ? (state.projects || []).find(x => x.id === projectId) : null;
     dom.projectModal.dataset.editingId = p ? p.id : '';
     dom.projectModalTitle.textContent = p ? 'Настройки проекта' : 'Новый проект';
-    dom.projectName.value = p ? (p.name || '') : '';
     dom.projectPath.value = p ? (p.path || '') : '';
-    dom.projectNotes.value = p ? (p.notes || '') : '';
+    if (dom.projectPathHint) {
+      dom.projectPathHint.textContent = p
+        ? 'Название проекта — имя папки. Меняется только вместе с папкой.'
+        : 'Выбери папку: её имя станет названием проекта.';
+    }
     dom.btnDeleteProject.style.display = p ? '' : 'none';
     dom.projectModal.classList.add('open');
     trapFocus(dom.projectModal.querySelector('.modal'));
-    setTimeout(() => dom.projectName.focus(), 30);
+    // New project: open the folder dialog right away (that is the whole form).
+    setTimeout(() => {
+      if (p) dom.btnPickProjectFolder.focus();
+      else dom.btnPickProjectFolder.click();
+    }, 60);
   }
 
   function closeProjectModal() {
@@ -3899,24 +4669,25 @@
 
   function saveProjectFromModal() {
     const editingId = dom.projectModal.dataset.editingId || '';
-    const name = dom.projectName.value.trim() || 'Проект';
     const path = dom.projectPath.value.trim();
-    const notes = dom.projectNotes.value.trim();
+    const name = folderNameFromPath(path) || 'Проект';
 
     if (editingId) {
       const p = (state.projects || []).find(x => x.id === editingId);
       if (p) {
         p.name = name;
         p.path = path;
-        p.notes = notes;
         p.updatedAt = nowISO();
       }
     } else {
+      if (!path) {
+        showToast('Сначала выбери папку проекта');
+        return;
+      }
       const p = {
         id: uid(),
         name,
         path,
-        notes,
         createdAt: nowISO(),
         updatedAt: nowISO()
       };
@@ -3931,11 +4702,17 @@
     showToast('Проект сохранён');
   }
 
-  function deleteProjectById(projectId) {
+  async function deleteProjectById(projectId) {
     const idx = (state.projects || []).findIndex(p => p.id === projectId);
     if (idx === -1) return;
     const name = state.projects[idx].name || 'Проект';
-    if (!confirm(`Удалить проект "${name}"? Чаты останутся, но отвяжутся от проекта.`)) return;
+    const ok = await openConfirm({
+      title: 'Удалить проект?',
+      text: `Проект «${name}» будет удалён. Чаты останутся, но отвяжутся от проекта.`,
+      okLabel: 'Удалить',
+      danger: true
+    });
+    if (!ok.ok) return;
     state.projects.splice(idx, 1);
     for (const c of state.chats) {
       if (c.projectId === projectId) c.projectId = '';
@@ -4460,6 +5237,57 @@
     saveStore();
   }
 
+  // --------------------------------------------------
+  // SIDEBAR RESIZE
+  // --------------------------------------------------
+  function applySidebarWidth(width) {
+    const w = Math.min(420, Math.max(200, Math.round(width)));
+    state.sidebarWidth = w;
+    document.documentElement.style.setProperty('--sidebar-w', w + 'px');
+  }
+
+  function initSidebarResize() {
+    const handle = dom.sidebarResizer;
+    if (!handle) return;
+    if (state.sidebarWidth) applySidebarWidth(state.sidebarWidth);
+
+    let startX = 0;
+    let startW = 0;
+    let dragging = false;
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      const next = startW + (e.clientX - startX);
+      applySidebarWidth(next);
+    };
+    const stop = () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove('resizing-sidebar');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', stop);
+      saveStore();
+    };
+    handle.addEventListener('pointerdown', (e) => {
+      if (dom.sidebar.classList.contains('collapsed')) return;
+      dragging = true;
+      startX = e.clientX;
+      startW = dom.sidebar.getBoundingClientRect().width;
+      document.body.classList.add('resizing-sidebar');
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', stop);
+      e.preventDefault();
+    });
+    // Keyboard: arrows nudge the width (a11y).
+    handle.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const cur = dom.sidebar.getBoundingClientRect().width;
+      applySidebarWidth(cur + (e.key === 'ArrowRight' ? 16 : -16));
+      saveStore();
+    });
+  }
+
   function setMode(mode, { announce = true } = {}) {
     const prev = state.mode;
     state.mode = mode === 'plan' ? 'plan' : 'build';
@@ -4616,6 +5444,240 @@
   }
 
   // --------------------------------------------------
+  // WINTER: snow + new year fireworks
+  // --------------------------------------------------
+  // Only active in the New Year window, and only if the user hasn't disabled it.
+  // Perf notes: capped DPR (1.5), capped particle count, single rAF loop, the
+  // loop is suspended while the window is hidden or a modal covers the app, and
+  // nothing is allocated per frame (no objects created in the hot path).
+  function winterMode(now = new Date()) {
+    const m = now.getMonth();       // 0 = January, 11 = December
+    const d = now.getDate();
+    // Second half of December through mid-January: snow. Jan 1st adds fireworks.
+    if (m === 11 && d >= 10) return 'snow';
+    if (m === 0 && d <= 14) return 'newyear';
+    return '';
+  }
+
+  let _snow = null;
+  function initSnow() {
+    const mode = winterMode();
+    if (!mode) return;
+    if (!state.snowEnabled) return;
+    const canvas = dom.snowCanvas;
+    if (!canvas) return;
+    document.body.classList.add('snow-on');
+
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    let w = 0;
+    let h = 0;
+    let flakes = [];
+    let raf = 0;
+    let running = false;
+    let lastTime = 0;
+
+    const density = () => Math.min(160, Math.round((w * h) / 16000)) + 20;
+    const newFlake = (y = -10) => ({
+      x: Math.random() * w,
+      y,
+      r: 1 + Math.random() * 2.2,
+      vy: 12 + Math.random() * 26,
+      vx: -8 + Math.random() * 16,
+      sway: Math.random() * Math.PI * 2,
+      swaySpeed: 0.4 + Math.random() * 0.9,
+      alpha: 0.35 + Math.random() * 0.5,
+      // 0 = falls normally, 1 = bouncing after a cursor flick
+      bounceUntil: 0
+    });
+
+    function resize() {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const target = density();
+      if (flakes.length > target) flakes.length = target;
+      while (flakes.length < target) flakes.push(newFlake(Math.random() * h));
+    }
+
+    const pointer = { x: -999, y: -999, vx: 0, vy: 0, active: false, last: 0 };
+    function onMove(e) {
+      const now = performance.now();
+      if (pointer.last) {
+        pointer.vx = e.clientX - pointer.x;
+        pointer.vy = e.clientY - pointer.y;
+      }
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.last = now;
+      pointer.active = true;
+    }
+    function onLeave() { pointer.active = false; pointer.last = 0; }
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerleave', onLeave, { passive: true });
+    window.addEventListener('resize', resize);
+
+    function step(t) {
+      if (!running) return;
+      const dt = Math.min(0.05, (t - (lastTime || t)) / 1000);
+      lastTime = t;
+      ctx.clearRect(0, 0, w, h);
+      // Pointer velocity decays; otherwise the last flick would push flakes forever.
+      pointer.vx *= 0.88;
+      pointer.vy *= 0.88;
+
+      const speed = Math.min(2.4, Math.hypot(pointer.vx, pointer.vy) / 26);
+
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        f.sway += f.swaySpeed * dt;
+        let vy = f.vy;
+        let vx = f.vx + Math.sin(f.sway) * 12;
+
+        // Cursor interaction: fling flakes away, some bounce, some fall again.
+        if (pointer.active && speed > 0.2) {
+          const dx = f.x - pointer.x;
+          const dy = f.y - pointer.y;
+          const dist2 = dx * dx + dy * dy;
+          if (dist2 < 12000) {
+            const dist = Math.sqrt(dist2) || 1;
+            const push = (1 - dist / 110) * speed * 26;
+            vx += (dx / dist) * push;
+            vy += (dy / dist) * push * 0.5;
+            f.bounceUntil = t + 900 + Math.random() * 700;
+          }
+        }
+        if (f.bounceUntil > t) {
+          vy = Math.max(-90, vy - 120 * dt); // tossed upwards for a moment
+        }
+
+        f.x += vx * dt;
+        f.y += vy * dt;
+
+        // Bounced flakes settle back into a normal fall.
+        if (f.y > h + 8) {
+          f.y = -8;
+          f.x = Math.random() * w;
+          f.bounceUntil = 0;
+        }
+        if (f.x < -12) f.x = w + 10;
+        else if (f.x > w + 12) f.x = -10;
+
+        ctx.globalAlpha = f.alpha;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      if (mode === 'newyear') {
+        if (Math.random() < 0.004) launchFirework();
+        stepFireworks(dt);
+        for (let i = 0; i < sparks.length; i++) {
+          const p = sparks[i];
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = `hsl(${p.hue}, 85%, 68%)`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < rockets.length; i++) {
+          const r = rockets[i];
+          ctx.fillRect(r.x - 1, r.y, 2, 5);
+        }
+      }
+
+      raf = requestAnimationFrame(step);
+    }
+
+    // --- fireworks -------------------------------------------------------
+    let rockets = [];
+    let sparks = [];
+    function launchFirework() {
+      if (rockets.length > 3) return;
+      rockets.push({
+        x: w * (0.2 + Math.random() * 0.6),
+        y: h + 10,
+        vy: -(h * (0.55 + Math.random() * 0.25)),
+        vx: (Math.random() - 0.5) * 60,
+        targetY: h * (0.15 + Math.random() * 0.3),
+        hue: Math.floor(Math.random() * 360)
+      });
+    }
+    function boom(x, y, hue) {
+      const count = 46;
+      for (let i = 0; i < count; i++) {
+        const a = (Math.PI * 2 * i) / count + Math.random() * 0.2;
+        const sp = 40 + Math.random() * 110;
+        sparks.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          life: 1,
+          hue: hue + Math.random() * 40 - 20
+        });
+      }
+    }
+    function stepFireworks(dt) {
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        r.vy += 120 * dt;
+        if (r.y <= r.targetY) {
+          boom(r.x, r.y, r.hue);
+          rockets.splice(i, 1);
+        }
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 70 * dt;
+        p.life -= dt * 0.9;
+        if (p.life <= 0) sparks.splice(i, 1);
+      }
+    }
+
+    function start() {
+      if (running) return;
+      running = true;
+      lastTime = 0;
+      raf = requestAnimationFrame(step);
+    }
+    function stop() {
+      running = false;
+      cancelAnimationFrame(raf);
+    }
+
+    // Snow must not eat the CPU while the window is minimized/hidden.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stop();
+      else start();
+    });
+
+    // Modal open: pause (cheaper, and snow used to draw over dialogs).
+    const observer = new MutationObserver(() => {
+      const modalOpen = document.querySelector('.modal-overlay.open');
+      if (modalOpen) stop();
+      else if (!document.hidden) start();
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
+    resize();
+    start();
+    _snow = { stop, start, resize };
+  }
+
+  // --------------------------------------------------
   // EVENT BINDING & INIT
   // --------------------------------------------------
   function bindEvents() {
@@ -4688,7 +5750,6 @@
     dom.btnCancelSettings.addEventListener('click', closeSettings);
     dom.btnSaveSettings.addEventListener('click', saveSettingsFromForm);
     dom.btnResetSettings.addEventListener('click', resetSettings);
-    if (dom.btnTestConnection) dom.btnTestConnection.addEventListener('click', testConnection);
 
     // Close modal on overlay click
     dom.settingsModal.addEventListener('click', (e) => {
@@ -4709,12 +5770,22 @@
         state.questionDrafts[qsetId][qid] = label;
         const block = opt.closest('.question-block');
         if (block) {
-          block.querySelectorAll(`.question-option[data-question-id="${CSS.escape(qid)}"]`).forEach(b => {
+          block.querySelectorAll(`.question-option[data-question-id="${cssEscape(qid)}"]`).forEach(b => {
             b.classList.remove('selected');
             b.setAttribute('aria-pressed', 'false');
           });
           opt.classList.add('selected');
           opt.setAttribute('aria-pressed', 'true');
+          // Wizard behavior: picking an option immediately advances to the next
+          // question (the last one needs an explicit submit).
+          const set = (getActiveChat()?.messages || [])
+            .flatMap(m => (Array.isArray(m.questions) ? m.questions : []))
+            .find(x => x.id === qsetId);
+          const total = Array.isArray(set?.questions) ? set.questions.length : 0;
+          const idxNow = Number(block.dataset.questionIndex || 0);
+          if (total > 1 && idxNow < total - 1) {
+            setTimeout(() => advanceQuestionWizard(qsetId), 220);
+          }
         }
         return;
       }
@@ -4731,6 +5802,18 @@
             const val = String(inp.value || '').trim();
             if (qid && val) answers[qid] = val;
           });
+          // Not on the last step yet: remember the answer and show the next one.
+          const set = (getActiveChat()?.messages || [])
+            .flatMap(m => (Array.isArray(m.questions) ? m.questions : []))
+            .find(x => x.id === qsetId);
+          const total = Array.isArray(set?.questions) ? set.questions.length : 0;
+          const idxNow = Number(block.dataset.questionIndex || 0);
+          if (total > 1 && idxNow < total - 1) {
+            if (!state.questionDrafts[qsetId]) state.questionDrafts[qsetId] = {};
+            Object.assign(state.questionDrafts[qsetId], answers);
+            advanceQuestionWizard(qsetId);
+            return;
+          }
           // Auto-pick recommended if unanswered
           block.querySelectorAll('.question-item').forEach(item => {
             const anyBtn = item.querySelector('.question-option');
@@ -4874,7 +5957,15 @@
           return;
         }
         const folder = await window.femboy.dialog.pickFolder();
-        if (folder) dom.projectPath.value = folder;
+        if (folder) {
+          dom.projectPath.value = folder;
+          const name = folderNameFromPath(folder);
+          if (dom.projectPathHint && name) {
+            dom.projectPathHint.textContent = `Проект будет называться «${name}».`;
+          }
+          // Picking a folder is the whole form: save right away.
+          setTimeout(() => saveProjectFromModal(), 120);
+        }
       } catch (e) {
         console.warn('Folder pick failed:', e);
       }
@@ -4891,6 +5982,49 @@
       dom.settingApiKey.type = isPass ? 'text' : 'password';
       dom.btnToggleKey.title = isPass ? 'Скрыть' : 'Показать';
     });
+
+    // Confirm popup
+    if (dom.btnConfirmOk) dom.btnConfirmOk.addEventListener('click', () => resolveConfirm(true));
+    if (dom.btnConfirmCancel) dom.btnConfirmCancel.addEventListener('click', () => resolveConfirm(false));
+    if (dom.confirmModal) {
+      dom.confirmModal.addEventListener('click', (e) => {
+        if (e.target === dom.confirmModal) resolveConfirm(false);
+      });
+    }
+
+    // Chat context menu
+    if (dom.chatCtxMenu) {
+      dom.chatCtxMenu.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-ctx]');
+        if (!item) return;
+        handleChatCtxAction(item.getAttribute('data-ctx'));
+      });
+    }
+    document.addEventListener('mousedown', (e) => {
+      if (!e.target.closest('#chatCtxMenu')) closeChatCtxMenu();
+    });
+    document.addEventListener('scroll', closeChatCtxMenu, true);
+    window.addEventListener('blur', closeChatCtxMenu);
+
+    // Project listbox
+    if (dom.btnProjectPicker) {
+      dom.btnProjectPicker.addEventListener('click', (e) => { e.stopPropagation(); toggleProjectPickerMenu(); });
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.project-picker')) closeProjectPickerMenu();
+    });
+
+    // Session stats
+    if (dom.btnSessionStats) dom.btnSessionStats.addEventListener('click', () => toggleSessionPanel());
+    if (dom.btnSessionPanelClose) dom.btnSessionPanelClose.addEventListener('click', () => toggleSessionPanel(false));
+    document.addEventListener('click', (e) => {
+      if (dom.sessionPanel?.classList.contains('hidden')) return;
+      if (e.target.closest('#sessionPanel') || e.target.closest('#btnSessionStats')) return;
+      toggleSessionPanel(false);
+    });
+
+    // Paste files/images from the clipboard
+    dom.promptInput?.addEventListener('paste', handlePasteEvent);
 
     // Composer
     dom.btnSend.addEventListener('click', sendCurrentMessage);
@@ -5063,6 +6197,7 @@
       dom.sidebar.classList.add('collapsed');
     }
     syncSidebarToggleIcon();
+    initSidebarResize();
 
     // Ensure there's at least one chat
     if (state.chats.length === 0) {
@@ -5096,6 +6231,9 @@
     setTimeout(() => {
       dom.promptInput.focus();
     }, 300);
+
+    // New year snow (no-op outside the winter window)
+    try { initSnow(); } catch (e) { console.warn('Snow init failed:', e); }
 
     // Update check (non-blocking)
     checkForUpdatesOnLaunch();

@@ -438,17 +438,26 @@
     const reader = res.body && res.body.getReader ? res.body.getReader() : null;
     let fullText = '';
     let fullReasoning = '';
-    const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const usage = { prompt: 0, completion: 0, cached: 0 };
+    const requestId = String(payload?.requestId || '').trim()
+      || `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     if (!reader) {
       // fallback: no streaming body
       const raw = await res.text();
+      let parsed = null;
       try {
-        const parsed = JSON.parse(raw);
+        parsed = JSON.parse(raw);
         const msg = parsed?.choices?.[0]?.message?.content || '';
         if (msg) { fullText = msg; onChunk({ requestId, delta: msg, done: false }); }
       } catch { fullText = raw; onChunk({ requestId, delta: raw, done: false }); }
-      onChunk({ requestId, delta: '', reasoning: '', done: true });
-      return { requestId, ok: true, status: res.status, text: fullText, reasoning: fullReasoning, provider };
+      const u = parsed?.usage || parsed?.usageMetadata || null;
+      const fallbackUsage = u ? {
+        prompt: Number(u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount ?? 0) || 0,
+        completion: Number(u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount ?? 0) || 0,
+        cached: Number(u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens ?? 0) || 0
+      } : null;
+      onChunk({ requestId, delta: '', reasoning: '', done: true, usage: fallbackUsage });
+      return { requestId, ok: true, status: res.status, text: fullText, reasoning: fullReasoning, provider, usage: fallbackUsage };
     }
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
@@ -459,6 +468,21 @@
       if (!data || data === '[DONE]') return;
       let parsed;
       try { parsed = JSON.parse(data); } catch { return; }
+
+      const u = parsed?.usage;
+      if (u && typeof u === 'object') {
+        usage.prompt = Number(u.prompt_tokens ?? u.input_tokens ?? usage.prompt) || usage.prompt;
+        usage.completion = Number(u.completion_tokens ?? u.output_tokens ?? usage.completion) || usage.completion;
+        usage.cached = Number(u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens ?? usage.cached) || usage.cached;
+      }
+      if (parsed?.type === 'message_start' && parsed?.message?.usage) {
+        usage.prompt = Number(parsed.message.usage.input_tokens ?? usage.prompt) || usage.prompt;
+        usage.cached = Number(parsed.message.usage.cache_read_input_tokens ?? usage.cached) || usage.cached;
+      }
+      if (parsed?.type === 'message_delta' && parsed?.usage) {
+        usage.completion = Number(parsed.usage.output_tokens ?? usage.completion) || usage.completion;
+      }
+
       const choice = parsed?.choices?.[0];
       const deltaObj = choice?.delta || null;
       if (deltaObj && typeof deltaObj === 'object') {
@@ -485,8 +509,9 @@
       for (const line of lines) handleLine(line);
     }
     if (buffer.trim()) handleLine(buffer);
-    onChunk({ requestId, delta: '', reasoning: '', done: true });
-    return { requestId, ok: true, status: res.status, text: fullText, reasoning: fullReasoning, provider };
+    const finalUsage = (usage.prompt || usage.completion || usage.cached) ? { ...usage } : null;
+    onChunk({ requestId, delta: '', reasoning: '', done: true, usage: finalUsage });
+    return { requestId, ok: true, status: res.status, text: fullText, reasoning: fullReasoning, provider, usage: finalUsage };
   }
 
   const chatChunkListeners = new Set();

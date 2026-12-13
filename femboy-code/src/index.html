@@ -91,9 +91,18 @@
               <button class="project-add-btn" id="btnAddProject" title="Новый проект" aria-label="Новый проект" type="button">+</button>
             </div>
             <div class="project-card-row">
-              <select id="projectSelect" class="project-select">
+              <select id="projectSelect" class="visually-hidden-select" aria-hidden="true" tabindex="-1">
                 <option value="">Все чаты</option>
               </select>
+              <div class="model-picker project-picker">
+                <button type="button" class="model-picker-trigger project-picker-trigger" id="btnProjectPicker" aria-haspopup="listbox" aria-expanded="false">
+                  <span id="projectPickerLabel">Все чаты</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div class="model-picker-menu hidden" id="projectPickerMenu" role="listbox" aria-label="Проекты">
+                  <div class="model-picker-list" id="projectPickerList"></div>
+                </div>
+              </div>
               <button class="project-edit-btn" id="btnEditProject" title="Настроить проект" aria-label="Настроить проект" type="button">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M4 20h4l10.2-10.2a1 1 0 0 0 0-1.4L15.6 5.8a1 1 0 0 0-1.4 0L4 16v4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
@@ -116,6 +125,7 @@
             <span id="appVersionLabel">v—</span>
           </div>
         </div>
+        <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину панели" tabindex="0" title="Потяни, чтобы изменить ширину"></div>
       </aside>
 
       <div class="app-main">
@@ -129,10 +139,6 @@
         </div>
       </div>
       <div class="titlebar-right">
-        <div class="mode-toggle" id="modeToggle" role="group" aria-label="Режим ответа">
-          <button class="mode-btn active" type="button" data-mode="build" id="modeBuild" aria-pressed="true" title="Build: меняет файлы и запускает команды">Build</button>
-          <button class="mode-btn" type="button" data-mode="plan" id="modePlan" aria-pressed="false" title="Plan: только анализ и план, без изменений файлов">Plan</button>
-        </div>
         <div class="titlebar-controls">
           <button class="win-btn" id="btnMinimize" title="Свернуть" aria-label="Свернуть">
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect y="5.25" width="12" height="1.5" rx="0.75" fill="currentColor"/></svg>
@@ -228,9 +234,18 @@
                       </button>
                       <div class="composer-model-menu hidden" id="composerModelMenu" role="listbox" aria-label="Модели"></div>
                     </div>
+                    <div class="mode-toggle mode-toggle-inline" id="modeToggle" role="group" aria-label="Режим ответа">
+                      <button class="mode-btn active" type="button" data-mode="build" id="modeBuild" aria-pressed="true" title="Build: меняет файлы и запускает команды">Build</button>
+                      <button class="mode-btn" type="button" data-mode="plan" id="modePlan" aria-pressed="false" title="Plan: только анализ и план, без изменений файлов">Plan</button>
+                    </div>
                     <span class="composer-status" id="statusText" role="status" aria-live="polite"></span>
                   </div>
                   <div class="composer-toolbar-right">
+                    <button class="stats-btn" id="btnSessionStats" type="button" title="Статистика сессии" aria-label="Статистика сессии" aria-expanded="false" aria-controls="sessionPanel">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M5 19V10M12 19V5M19 19v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                      </svg>
+                    </button>
                     <button class="attach-btn" id="btnAttach" title="Прикрепить файл" aria-label="Прикрепить файл" type="button">
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -319,8 +334,11 @@
                 <div class="model-picker-list" id="settingsModelList"></div>
               </div>
             </div>
-            <input type="text" class="field-input" id="settingModel" placeholder="gpt-4o-mini" aria-label="Идентификатор модели" />
-            <span class="field-hint" id="modelHint">Выбери модель из списка или впиши вручную.</span>
+            <div class="field field-model-custom is-hidden" id="modelCustomField">
+              <span class="field-label">ID модели (вручную)</span>
+              <input type="text" class="field-input" id="settingModel" placeholder="model-name" aria-label="Идентификатор модели" />
+            </div>
+            <span class="field-hint" id="modelHint">Выбери модель из списка.</span>
           </div>
 
           <label class="field field-span-2 provider-custom-only is-hidden" id="baseUrlField">
@@ -373,7 +391,6 @@
       <div class="modal-footer">
         <button class="btn-secondary" id="btnResetSettings" type="button">Сбросить</button>
         <div class="modal-footer-right">
-          <button class="btn-secondary" id="btnTestConnection" type="button">Проверить</button>
           <button class="btn-secondary" id="btnCancelSettings" type="button">Отмена</button>
           <button class="btn-primary" id="btnSaveSettings" type="button">Сохранить</button>
         </div>
@@ -397,20 +414,12 @@
       </div>
       <div class="modal-body">
         <div class="field">
-          <span class="field-label">Название</span>
-          <input type="text" class="field-input" id="projectName" placeholder="Мой проект" />
-        </div>
-        <div class="field">
           <div class="field-label-row">
-            <span class="field-label">Путь к папке (опционально)</span>
+            <span class="field-label">Папка проекта</span>
             <button type="button" class="link-btn" id="btnPickProjectFolder">Выбрать папку</button>
           </div>
           <input type="text" class="field-input" id="projectPath" placeholder="C:\Users\...\my-project" />
-          <span class="field-hint">Путь используется как контекст для ассистента. Папку можно выбрать через диалог или указать вручную.</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Заметки / контекст проекта</span>
-          <textarea class="field-input field-textarea" id="projectNotes" rows="5" placeholder="Кратко: что это за проект, стек, цели, правила..."></textarea>
+          <span class="field-hint" id="projectPathHint">Названием проекта станет имя папки. Папка — это рабочая директория для инструментов.</span>
         </div>
       </div>
       <div class="modal-footer">
@@ -451,6 +460,52 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Generic confirm popup (replaces window.confirm) -->
+  <div class="modal-overlay" id="confirmModal">
+    <div class="modal modal-small confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="confirmTitle">Подтверждение</h2>
+        </div>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text" id="confirmText"></p>
+        <label class="confirm-check is-hidden" id="confirmCheckWrap">
+          <input type="checkbox" id="confirmCheck" />
+          <span id="confirmCheckLabel">Откатить изменения файлов</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-right">
+          <button class="btn-secondary" id="btnConfirmCancel" type="button">Отмена</button>
+          <button class="btn-primary" id="btnConfirmOk" type="button">Подтвердить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chat context menu (right click) -->
+  <div class="ctx-menu hidden" id="chatCtxMenu" role="menu" aria-label="Действия с чатом">
+    <button class="ctx-item" type="button" role="menuitem" data-ctx="rename">Переименовать</button>
+    <button class="ctx-item" type="button" role="menuitem" data-ctx="export">Экспорт чата (.json)</button>
+    <button class="ctx-item" type="button" role="menuitem" data-ctx="export-md">Экспорт в Markdown</button>
+    <button class="ctx-item" type="button" role="menuitem" data-ctx="import">Импорт чата…</button>
+    <div class="ctx-sep"></div>
+    <button class="ctx-item ctx-danger" type="button" role="menuitem" data-ctx="delete">Удалить чат</button>
+  </div>
+
+  <canvas class="snow-canvas" id="snowCanvas" aria-hidden="true"></canvas>
+
+  <div class="session-panel hidden" id="sessionPanel" role="dialog" aria-label="Статистика сессии">
+    <div class="session-panel-head">
+      <span class="session-panel-title">Сессия</span>
+      <button class="icon-btn session-panel-close" id="btnSessionPanelClose" type="button" aria-label="Закрыть">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="session-panel-body" id="sessionPanelBody"></div>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -485,9 +485,12 @@ function requestChatCompletion(event, payload) {
       fail(new Error('Превышено максимальное время ожидания ответа (10 минут).'));
     }, CHAT_TOTAL_TIMEOUT_MS);
 
-    const send = (payload) => {
+    // Named `emitChunk`, not `send`: the previous `send` called itself
+    // (recursion) and killed the stream with a stack overflow on the first
+    // chunk. Chunks also carry usage stats for the session panel.
+    const emitChunk = (chunkPayload) => {
       if (event.sender.isDestroyed()) return;
-      send(payload);
+      event.sender.send('chat:chunk', chunkPayload);
     };
 
     const req = lib.request({
@@ -502,6 +505,8 @@ function requestChatCompletion(event, payload) {
       let fullText = '';
       let fullReasoning = '';
       let errorBody = '';
+      // Token usage reported by the provider (needed for the session stats panel).
+      const usage = { prompt: 0, completion: 0, cached: 0 };
       const status = res.statusCode || 0;
       const contentType = String(res.headers['content-type'] || '').toLowerCase();
 
@@ -526,6 +531,22 @@ function requestChatCompletion(event, payload) {
           try {
             const parsed = JSON.parse(data);
 
+            // --- usage (OpenAI final chunk / Anthropic message events)
+            const u = parsed?.usage;
+            if (u && typeof u === 'object') {
+              usage.prompt = Number(u.prompt_tokens ?? u.input_tokens ?? usage.prompt) || usage.prompt;
+              usage.completion = Number(u.completion_tokens ?? u.output_tokens ?? usage.completion) || usage.completion;
+              usage.cached = Number(u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens ?? usage.cached) || usage.cached;
+            }
+            if (parsed?.type === 'message_start' && parsed?.message?.usage) {
+              const mu = parsed.message.usage;
+              usage.prompt = Number(mu.input_tokens ?? usage.prompt) || usage.prompt;
+              usage.cached = Number(mu.cache_read_input_tokens ?? usage.cached) || usage.cached;
+            }
+            if (parsed?.type === 'message_delta' && parsed?.usage) {
+              usage.completion = Number(parsed.usage.output_tokens ?? usage.completion) || usage.completion;
+            }
+
             // OpenAI-compatible delta
             const choice = parsed?.choices?.[0];
             const deltaObj = choice?.delta || null;
@@ -533,12 +554,12 @@ function requestChatCompletion(event, payload) {
               const reasoning = deltaObj.reasoning_content || deltaObj.reasoning || deltaObj.thinking;
               if (typeof reasoning === 'string' && reasoning.length > 0) {
                 fullReasoning += reasoning;
-                send({ requestId, reasoning, done: false });
+                emitChunk({ requestId, reasoning, done: false });
               }
               const delta = deltaObj.content;
               if (typeof delta === 'string' && delta.length > 0) {
                 fullText += delta;
-                send({ requestId, delta, done: false });
+                emitChunk({ requestId, delta, done: false });
               }
               if (typeof delta === 'string' || typeof reasoning === 'string') continue;
             }
@@ -547,7 +568,7 @@ function requestChatCompletion(event, payload) {
             const msg = choice?.message?.content;
             if (typeof msg === 'string' && msg.length > 0 && fullText.length === 0) {
               fullText = msg;
-              send({ requestId, delta: msg, done: false });
+              emitChunk({ requestId, delta: msg, done: false });
               continue;
             }
 
@@ -556,17 +577,17 @@ function requestChatCompletion(event, payload) {
               const d = parsed?.delta || {};
               if (d.type === 'thinking_delta' && typeof d.thinking === 'string') {
                 fullReasoning += d.thinking;
-                send({ requestId, reasoning: d.thinking, done: false });
+                emitChunk({ requestId, reasoning: d.thinking, done: false });
                 continue;
               }
               if (d.type === 'text_delta' && typeof d.text === 'string') {
                 fullText += d.text;
-                send({ requestId, delta: d.text, done: false });
+                emitChunk({ requestId, delta: d.text, done: false });
                 continue;
               }
               if (typeof d.text === 'string' && d.text) {
                 fullText += d.text;
-                send({ requestId, delta: d.text, done: false });
+                emitChunk({ requestId, delta: d.text, done: false });
                 continue;
               }
             }
@@ -597,7 +618,7 @@ function requestChatCompletion(event, payload) {
                   (Array.isArray(parsed?.content) ? parsed.content.map(c => c?.text || '').join('') : null);
                 if (typeof delta === 'string' && delta.length > 0) {
                   fullText += delta;
-                  send({ requestId, delta, done: false });
+                  emitChunk({ requestId, delta, done: false });
                 }
               } catch { /* ignore */ }
             }
@@ -612,18 +633,18 @@ function requestChatCompletion(event, payload) {
               const msg = parsed?.choices?.[0]?.message?.content;
               if (typeof msg === 'string' && fullText.length === 0) {
                 fullText = msg;
-                send({ requestId, delta: msg, done: false });
+                emitChunk({ requestId, delta: msg, done: false });
               }
               if (!msg && Array.isArray(parsed?.content) && fullText.length === 0) {
                 const text = parsed.content.filter(p => p && p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('');
                 const thinking = parsed.content.filter(p => p && p.type === 'thinking' && typeof p.thinking === 'string').map(p => p.thinking).join('');
                 if (thinking) {
                   fullReasoning += thinking;
-                  send({ requestId, reasoning: thinking, done: false });
+                  emitChunk({ requestId, reasoning: thinking, done: false });
                 }
                 if (text) {
                   fullText = text;
-                  send({ requestId, delta: text, done: false });
+                  emitChunk({ requestId, delta: text, done: false });
                 }
               }
             } catch {
@@ -645,8 +666,9 @@ function requestChatCompletion(event, payload) {
           return;
         }
 
-        send({ requestId, delta: '', reasoning: '', done: true });
-        finish({ requestId, ok: true, status, text: fullText, reasoning: fullReasoning, provider });
+        const finalUsage = (usage.prompt || usage.completion || usage.cached) ? { ...usage } : null;
+        emitChunk({ requestId, delta: '', reasoning: '', done: true, usage: finalUsage });
+        finish({ requestId, ok: true, status, text: fullText, reasoning: fullReasoning, provider, usage: finalUsage });
       });
       res.on('error', (err) => fail(err));
     });
