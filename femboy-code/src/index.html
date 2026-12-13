@@ -128,9 +128,9 @@
         </div>
       </div>
       <div class="titlebar-right">
-        <div class="mode-toggle" id="modeToggle" title="Режим ответа">
-          <button class="mode-btn active" data-mode="build" id="modeBuild">Build</button>
-          <button class="mode-btn" data-mode="plan" id="modePlan">Plan</button>
+        <div class="mode-toggle" id="modeToggle" role="group" aria-label="Режим ответа">
+          <button class="mode-btn active" type="button" data-mode="build" id="modeBuild" aria-pressed="true" title="Build: меняет файлы и запускает команды">Build</button>
+          <button class="mode-btn" type="button" data-mode="plan" id="modePlan" aria-pressed="false" title="Plan: только анализ и план, без изменений файлов">Plan</button>
         </div>
         <div class="titlebar-controls">
           <button class="win-btn" id="btnMinimize" title="Свернуть" aria-label="Свернуть">

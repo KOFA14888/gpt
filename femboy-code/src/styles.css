@@ -584,6 +584,8 @@ body.is-maximized .titlebar-right {
   position: relative;
 }
 .main-top {
+  /* Chat header doubles as a drag handle, like the titlebar. */
+  -webkit-app-region: drag;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -594,6 +596,7 @@ body.is-maximized .titlebar-right {
   background: rgba(10, 10, 10, 0.88);
 }
 .main-top-left {
+  -webkit-app-region: no-drag;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -636,7 +639,9 @@ body.is-maximized .titlebar-right {
 }
 
 /* Mode toggle */
+/* Keep the mode switch away from the window controls (close is right there). */
 .mode-toggle {
+  margin-right: 10px;
   display: inline-flex;
   align-items: center;
   padding: 3px;
@@ -1834,6 +1839,18 @@ body.is-maximized .titlebar-right {
   text-align: center;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.has-action { display: inline-flex; align-items: center; gap: 12px; }
+.toast-action {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255,255,255,0.28);
+  background: rgba(255,255,255,0.10);
+  white-space: nowrap;
+}
+.toast-action:hover { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.45); }
 
 /* Focus */
 :focus-visible {

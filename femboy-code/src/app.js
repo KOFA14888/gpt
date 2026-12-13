@@ -502,8 +502,24 @@
     };
   }
 
-  function showToast(message, duration = 2200) {
-    dom.toast.textContent = message;
+  function showToast(message, duration = 2200, action = null) {
+    dom.toast.innerHTML = '';
+    const text = document.createElement('span');
+    text.className = 'toast-text';
+    text.textContent = message;
+    dom.toast.appendChild(text);
+    if (action && typeof action.onClick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = action.label || 'Отменить';
+      btn.addEventListener('click', () => {
+        dom.toast.classList.remove('show');
+        action.onClick();
+      });
+      dom.toast.appendChild(btn);
+    }
+    dom.toast.classList.toggle('has-action', !!(action && action.onClick));
     dom.toast.classList.add('show');
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => dom.toast.classList.remove('show'), duration);
@@ -1636,7 +1652,17 @@
     saveStore();
     renderChatList();
     renderActiveChat();
-    showToast('Чат удалён');
+    showToast(`Чат «${truncate(chat.title || 'Новый чат', 28)}» удалён`, 5000, {
+      label: 'Вернуть',
+      onClick: () => {
+        // Restore at its original position so the list order stays familiar.
+        state.chats.splice(Math.min(idx, state.chats.length), 0, chat);
+        if (wasActive) state.activeChatId = chat.id;
+        saveStore();
+        renderChatList();
+        renderActiveChat();
+      }
+    });
   }
 
   function clearActiveChat() {
@@ -4407,15 +4433,33 @@
     saveStore();
   }
 
-  function setMode(mode) {
+  function setMode(mode, { announce = true } = {}) {
+    const prev = state.mode;
     state.mode = mode === 'plan' ? 'plan' : 'build';
     dom.modeBuild.classList.toggle('active', state.mode === 'build');
     dom.modePlan.classList.toggle('active', state.mode === 'plan');
+    dom.modeBuild.setAttribute('aria-pressed', state.mode === 'build' ? 'true' : 'false');
+    dom.modePlan.setAttribute('aria-pressed', state.mode === 'plan' ? 'true' : 'false');
 
     const chat = getActiveChat();
     if (chat) {
       const project = getActiveProject();
       dom.chatSubtitle.textContent = project ? project.name : 'Готов к работе';
+    }
+
+    // Plan mode silently disables file/command tools — say so when switching,
+    // otherwise the agent looks broken.
+    if (announce && prev !== state.mode) {
+      const hasProject = !!getActiveProjectPath();
+      if (state.mode === 'plan') {
+        showToast(hasProject
+          ? 'Режим Plan: только анализ и план, файлы не меняются'
+          : 'Режим Plan: анализ и обсуждение без изменений', 3000);
+      } else {
+        showToast(hasProject
+          ? 'Режим Build: можно менять файлы и запускать команды'
+          : 'Режим Build: проектные инструменты включатся, когда укажешь папку проекта', 3200);
+      }
     }
 
     saveStore();
@@ -4977,7 +5021,7 @@
     loadStore();
     bindEvents();
     applySettingsToUI();
-    setMode(state.mode || 'build');
+    setMode(state.mode || 'build', { announce: false });
     renderProjectSelect();
     renderAttachments();
     refreshModelsForCurrentProvider({ silent: true }).catch(() => {});
