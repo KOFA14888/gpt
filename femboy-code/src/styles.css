@@ -3569,3 +3569,58 @@ body.snow-on .snow-canvas { display: block; }
 .sidebar.collapsed .sidebar-resizer { display: none; }
 body.resizing-sidebar { cursor: col-resize; user-select: none; }
 body.resizing-sidebar .sidebar { transition: none; }
+
+/* --- Window-like open/close transitions (listbox menus, modals, panel) ---
+   Mirrors the Windows 11 feel: quick scale+fade in, faster fade out. Menus
+   already animate on open; these add the closing animation via an `is-closing`
+   class that the JS toggles before hiding. */
+@keyframes winOpen {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes winClose {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(-3px) scale(0.98); }
+}
+.model-picker-menu,
+.composer-model-menu {
+  animation: winOpen 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top left;
+}
+.composer-model-menu { transform-origin: bottom left; animation-name: winOpenUp; }
+@keyframes winOpenUp {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.model-picker-menu.is-closing,
+.composer-model-menu.is-closing {
+  animation: winClose 120ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+.modal-overlay.is-closing { animation: overlayClose 140ms ease-in forwards; }
+@keyframes overlayClose { from { opacity: 1; } to { opacity: 0; } }
+.modal { animation: modalOpen 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes modalOpen {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.modal-overlay.is-closing .modal {
+  animation: modalClose 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes modalClose {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(6px) scale(0.985); }
+}
+.session-panel { animation: winOpenUp 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.session-panel.is-closing { animation: winClose 130ms ease-in forwards; }
+.ctx-menu.is-closing { animation: winClose 110ms ease-in forwards; }
+.chat-group .chat-item { animation: groupItemIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes groupItemIn { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .model-picker-menu, .composer-model-menu, .modal, .modal-overlay.is-closing,
+  .modal-overlay.is-closing .modal, .session-panel, .ctx-menu,
+  .chat-group .chat-item {
+    animation: none !important;
+  }
+}

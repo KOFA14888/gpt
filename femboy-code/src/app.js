@@ -459,6 +459,28 @@
   }
 
   // --------------------------------------------------
+  // ANIMATED HIDE (Windows-like close transitions)
+  // --------------------------------------------------
+  function hideWithAnimation(el, cls = 'is-closing', ms = 140) {
+    if (!el || el.classList.contains(cls)) return;
+    if (el.classList.contains('hidden')) return;
+    el.classList.add(cls);
+    setTimeout(() => {
+      el.classList.remove(cls);
+      el.classList.add('hidden');
+    }, ms);
+  }
+
+  function closeModalWithAnimation(overlay) {
+    if (!overlay || !overlay.classList.contains('open')) return;
+    overlay.classList.add('is-closing');
+    setTimeout(() => {
+      overlay.classList.remove('is-closing');
+      overlay.classList.remove('open');
+    }, 150);
+  }
+
+  // --------------------------------------------------
   // TOASTS (stacked, top-left, animated)
   // --------------------------------------------------
   // Several toasts can be visible at once (e.g. "готово" + "ошибка"). The old
@@ -589,7 +611,7 @@
   }
 
   function closeConfirmModal() {
-    dom.confirmModal.classList.remove('open');
+    closeModalWithAnimation(dom.confirmModal);
     releaseFocusTrap();
   }
 
@@ -730,7 +752,11 @@
   function toggleSessionPanel(force) {
     if (!dom.sessionPanel) return;
     const show = typeof force === 'boolean' ? force : dom.sessionPanel.classList.contains('hidden');
-    dom.sessionPanel.classList.toggle('hidden', !show);
+    if (show) {
+      dom.sessionPanel.classList.remove('hidden', 'is-closing');
+    } else {
+      hideWithAnimation(dom.sessionPanel, 'is-closing', 130);
+    }
     dom.btnSessionStats?.setAttribute('aria-expanded', show ? 'true' : 'false');
     if (show) updateSessionPanel();
   }
@@ -2289,7 +2315,7 @@
   }
 
   function closeChatCtxMenu() {
-    dom.chatCtxMenu?.classList.add('hidden');
+    hideWithAnimation(dom.chatCtxMenu, 'is-closing', 110);
   }
 
   async function handleChatCtxAction(action) {
@@ -2507,7 +2533,7 @@
   }
   function closeSettingsProviderMenu() {
     if (!dom.settingsProviderMenu) return;
-    dom.settingsProviderMenu.classList.add('hidden');
+    hideWithAnimation(dom.settingsProviderMenu, 'is-closing', 120);
     dom.btnSettingsProviderPicker?.setAttribute('aria-expanded', 'false');
   }
   function toggleSettingsProviderMenu() {
@@ -2722,7 +2748,7 @@
   }
 
   function closeSettingsModelMenu() {
-    dom.settingsModelMenu?.classList.add('hidden');
+    hideWithAnimation(dom.settingsModelMenu, 'is-closing', 120);
   }
 
   function toggleSettingsModelMenu() {
@@ -2773,7 +2799,7 @@
   }
 
   function closeSettings({ keepChanges = false, restoreFocus = true } = {}) {
-    dom.settingsModal.classList.remove('open');
+    closeModalWithAnimation(dom.settingsModal);
     releaseFocusTrap();
     closeSettingsProviderMenu();
     closeSettingsModelMenu();
@@ -2969,7 +2995,7 @@
   }
 
   function closeComposerModelMenu() {
-    dom.composerModelMenu?.classList.add('hidden');
+    hideWithAnimation(dom.composerModelMenu, 'is-closing', 120);
   }
 
   function toggleComposerModelMenu() {
@@ -4625,7 +4651,7 @@
   }
 
   function closeProjectPickerMenu() {
-    dom.projectPickerMenu?.classList.add('hidden');
+    hideWithAnimation(dom.projectPickerMenu, 'is-closing', 120);
     dom.btnProjectPicker?.setAttribute('aria-expanded', 'false');
   }
 
@@ -4662,7 +4688,7 @@
   }
 
   function closeProjectModal() {
-    dom.projectModal.classList.remove('open');
+    closeModalWithAnimation(dom.projectModal);
     releaseFocusTrap();
     dom.projectModal.dataset.editingId = '';
   }
