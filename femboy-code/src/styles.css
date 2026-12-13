@@ -3961,3 +3961,21 @@ body.is-maximized .sidebar-resizer { display: none; }
 /* The shell stays opaque; the chat stage paints the horizontal wash. */
 .app { background: #080808; }
 .app-main { background: transparent; }
+
+/* --- API key spans the whole settings panel ---------------------------- */
+/* It used to sit in the right column, which left a half-width field and an
+   awkward gap under the model picker. Full width reads as a single row. */
+#apiKeyField {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+#apiKeyField .field-input-wrap { width: 100%; }
+#apiKeyField .field-input { width: 100%; }
+/* Custom base URL keeps its own half of the grid and lines up under it. */
+#baseUrlField { grid-column: auto; }
+@media (max-width: 860px) {
+  #apiKeyField, #baseUrlField { grid-column: 1 / -1; }
+}
+/* The right column then holds only the temperature slider, so it should not
+   float in the middle of the panel: pin the slider to the top of its column. */
+#modelField { align-self: start; }
