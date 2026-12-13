@@ -1,7 +1,7 @@
 {
   "name": "femboy-code",
   "productName": "Femboy Code",
-  "version": "1.3.24",
+  "version": "1.3.25",
   "description": "Femboy Code — минималистичный чёрно-белый AI-чат для кода (Electron).",
   "main": "src/main.js",
   "author": {
@@ -19,7 +19,10 @@
     "build:mac": "electron-builder --mac",
     "build:web": "node scripts/prepare-web.js",
     "cap:sync": "npm run build:web && npx cap sync",
-    "build:android": "npm run build:web && npx cap sync android"
+    "build:android": "npm run build:web && npx cap sync android",
+    "electron-version": "node -p \"require('electron/package.json').version\"",
+    "build:win7": "electron-builder --win",
+    "prebuild:win7": "node scripts/check-electron-legacy.js"
   },
   "devDependencies": {
     "electron": "^31.0.0",

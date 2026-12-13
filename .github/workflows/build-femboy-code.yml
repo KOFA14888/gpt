@@ -38,6 +38,12 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      # Electron 31 cannot start on Windows 7/8 (it needs Win10+), which is why
+      # the old builds simply never opened on a 7 machine. There is a second
+      # job (build-windows7) that pins Electron 22 and produces a legacy exe.
+      - name: Print Electron version
+        run: npm run electron-version
+
       - name: Build Windows exe
         id: build
         run: |
@@ -125,14 +131,13 @@ jobs:
             Готовая Windows-сборка приложения **Femboy Code** (минималистичный чёрно-белый boykisser-стиль).
 
             ### Что нового
-            - Вызовы инструментов восстанавливаются из текста: <tool_call>, <tools>, ```json и блоки с name/arguments теперь исполняются, а разметка вырезается из ответа
-            - Ответ модели пишется в чат по мере генерации, как блок размышлений
-            - У каждого чата свой воркспейс: смена проекта в одном чате больше не переключает остальные
-            - Сайдбар снова тянется за край (ширина 300 px) и не ломается в максимизированном окне
-            - Кнопка поиска больше не наезжает на надпись Femboy Code
-            - Статистика сессии снова открывается и не уезжает за экран
-            - Первый чат сохраняется и не пропадает после перезапуска
-            - Новый системный промпт по умолчанию
+            - Отдельная сборка для Windows 7/8/8.1 (электрон 22) — раньше приложение там вообще не стартовало
+            - Обычные сборки остались на Electron 31 и требуют Windows 10/11
+            - Вызовы инструментов восстанавливаются из текста: <tool_call>, <tools>, ```json
+            - Ответ модели пишется в чат по мере генерации
+            - У каждого чата свой воркспейс
+            - Сайдбар снова тянется за край, поиск не наезжает на логотип, статистика открывается
+
 
 
 
@@ -144,8 +149,12 @@ jobs:
 
 
             ### Файлы
-            - `Femboy-Code-Setup-${{ steps.appver.outputs.version }}-Windows.exe` — установщик
-            - `Femboy-Code-Portable-${{ steps.appver.outputs.version }}-Windows.exe` — portable версия
+            - `Femboy-Code-Setup-${{ steps.appver.outputs.version }}-Windows.exe` — установщик (Windows 10/11)
+            - `Femboy-Code-Portable-${{ steps.appver.outputs.version }}-Windows.exe` — portable (Windows 10/11)
+            - `Femboy-Code-Setup-${{ steps.appver.outputs.version }}-Win7-Windows.exe` — установщик для Windows 7/8/8.1
+            - `Femboy-Code-Portable-${{ steps.appver.outputs.version }}-Win7-Windows.exe` — portable для Windows 7/8/8.1
+
+            > Винда 7/8: только сборка с суффиксом **Win7** (Electron 22). Обычные сборки на Electron 31 там не запускаются вообще.
 
             ### Как пользоваться
             1. Скачай `.exe` из Assets ниже
@@ -155,3 +164,86 @@ jobs:
             femboy-code/dist/*.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ----------------------------------------------------------------
+  # Windows 7 / 8 / 8.1 build.
+  # Electron 23+ requires Windows 10, so these binaries cannot even start on
+  # a 7 machine. 22.3.27 is the last release that runs there; this job pins it
+  # and publishes a separate exe, so the main build can stay modern.
+  # ----------------------------------------------------------------
+  build-windows7:
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: femboy-code
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Pin Electron 22 for Windows 7
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $pkg.devDependencies.electron = "22.3.27"
+          $pkg | ConvertTo-Json -Depth 30 | Out-File -FilePath package.json -Encoding utf8
+          Write-Host "electron pinned to 22.3.27"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify Electron is the legacy-capable one
+        run: npm run prebuild:win7
+
+      - name: Read app version
+        id: appver7
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build Windows 7 exe
+        id: build7
+        run: |
+          $ErrorActionPreference = "Continue"
+          npm run build:win7 -- --publish never 2>&1 | Tee-Object -FilePath build-win7.log
+          $code = $LASTEXITCODE
+          Write-Host "BUILD_EXIT_CODE=$code"
+          exit $code
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Rename legacy artifacts
+        if: success()
+        run: |
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            $new = $_.Name -replace '-Windows\.exe$', '-Win7-Windows.exe'
+            Rename-Item $_.FullName $new
+            Write-Host "renamed -> $new"
+          }
+
+      - name: Upload Win7 artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: femboy-code-windows7
+          path: femboy-code/dist/*.exe
+          if-no-files-found: warn
+
+      - name: Add Win7 exe to the release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: femboy-code-v${{ steps.appver7.outputs.version }}
+          files: femboy-code/dist/*.exe
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
