@@ -5726,9 +5726,10 @@
   //  * the layer can be turned off in settings at any time.
   let _snow = null;
 
-  const SNOW_COLUMNS = 96;      // depth map resolution, independent of width
-  const SNOW_MAX_DEPTH = 40;    // px of snow a single spot can hold
+  const SNOW_COLUMNS = 110;     // depth map resolution, independent of width
+  const SNOW_MAX_DEPTH = 42;    // px of snow a single spot can hold
   const SNOW_MIN_WIDTH = 420;   // narrower than this, snow is pointless
+  const SNOW_BASE = 0.55;       // 0 = piled on the composer, 1 = bottom of window
 
   function initSnow() {
     const canvas = dom.snowCanvas;
@@ -5755,9 +5756,33 @@
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     let w = window.innerWidth;
     let h = window.innerHeight;
+
+    // --- geometry: the ground is the top edge of the composer --------------
+    // Snow should land on "the panel where you type", not crawl up from the
+    // bottom of the window. The canvas is fixed, so we measure the composer on
+    // scroll/resize and pile the snow on top of it.
+    let baseY = h * SNOW_BASE;
+    let baseLeft = w * 0.12;
+    let baseRight = w * 0.88;
+
+    function measureBase() {
+      const el = document.querySelector('.composer');
+      const r = el ? el.getBoundingClientRect() : null;
+      if (r && r.width > 40 && r.top > h * 0.2) {
+        baseY = Math.max(60, r.top + 1);
+        baseLeft = Math.max(0, r.left);
+        baseRight = Math.min(w, r.right);
+      } else {
+        baseY = h * SNOW_BASE;
+        baseLeft = w * 0.12;
+        baseRight = w * 0.88;
+      }
+    }
+
     const flakes = [];
     const snow = new Float32Array(SNOW_COLUMNS);   // target depth per column
     const shown = new Float32Array(SNOW_COLUMNS);  // eased depth per column
+    const spray = [];                              // shovelled particles
     let raf = 0;
     let running = false;
     let lastTime = 0;
@@ -5765,8 +5790,8 @@
     let sedimentTimer = 0;
 
     const computeTarget = () => {
-      const base = Math.round((w * h) / 14000);
-      return Math.min(reduceMotion ? 60 : 170, Math.max(40, base));
+      const base = Math.round((w * h) / 12000);
+      return Math.min(reduceMotion ? 80 : 210, Math.max(50, base));
     };
 
     function makeFlake(y) {
@@ -5779,6 +5804,8 @@
         sway: Math.random() * Math.PI * 2,
         swaySpeed: 0.35 + Math.random() * 0.85,
         alpha: 0.4 + Math.random() * 0.5,
+        detail: Math.random() < 0.62,   // bigger flakes draw as tiny crystals
+        spin: Math.random() * Math.PI,
         kicked: 0,     // remaining "thrown in the air" time, seconds
         kvx: 0,
         kvy: 0
@@ -5799,13 +5826,20 @@
         if (flakes[i].x > w) flakes[i].x = Math.random() * w;
         if (flakes[i].y > h) flakes[i].y = Math.random() * h;
       }
+      measureBase();
     }
 
     // Height of the drift at a given x (px).
     function depthAt(x) {
-      if (!SNOW_COLUMNS) return 0;
       const idx = Math.min(SNOW_COLUMNS - 1, Math.max(0, Math.floor((x / Math.max(1, w)) * SNOW_COLUMNS)));
       return snow[idx];
+    }
+
+    // Ground level for a given x: the drift only exists above the composer and
+    // fades out past its rounded corners, so it never hangs in mid-air.
+    function groundAt(x) {
+      if (x < baseLeft - 120 || x > baseRight + 120) return baseY;
+      return baseY;
     }
 
     // Add/remove snow at a point, spreading it over a couple of columns so the
@@ -5826,78 +5860,97 @@
       return m;
     }
 
-    // Right-click (or a very fast swipe) clears the drift.
-    function clearSnow(x) {
-      if (typeof x === 'number') {
-        // Only shovel away what is near the cursor.
-        const radius = 90;
-        for (let i = 0; i < SNOW_COLUMNS; i++) {
-          const cx = ((i + 0.5) / SNOW_COLUMNS) * w;
-          if (Math.abs(cx - x) < radius) snow[i] *= 0.15;
-        }
-      } else {
-        snow.fill(0);
-      }
-    }
-
-    // --- pointer: shovel through the drift ---------------------------------
+    // --- shovelling: left button digs and throws particles -----------------
     const pointer = { x: -999, y: -999, active: false, overUi: false };
     let shovelling = false;
 
-    function shovelAt(x, dt, power = 1) {
-      const groundTop = h - maxDepth();
-      if (!y0InsideDrift(x)) return;
-      const cols = SNOW_COLUMNS;
-      const center = Math.floor((x / Math.max(1, w)) * cols);
-      for (let i = 0; i < cols; i++) {
-        const dist = Math.abs(i - center);
-        if (dist > 5) continue;
-        const take = Math.min(snow[i], (1 - dist / 6) * 85 * power * dt);
-        if (take <= 0) continue;
-        snow[i] -= take;
-        // Push the snow outwards instead of letting it evaporate: the hole you
-        // dig gets banks on both sides, like a real shovel.
-        const side = i < center ? -1 : 1;
-        const target = center + side * (3 + Math.floor(Math.random() * 3));
-        if (target >= 0 && target < cols) {
-          snow[target] = Math.min(SNOW_MAX_DEPTH, snow[target] + take * 0.8);
-        }
-      }
-      // Kick flakes up so the shovelling is visible even on a thin layer.
-      if (Math.random() < 0.35) {
-        for (let i = 0; i < flakes.length; i += 1) {
-          const f = flakes[i];
-          if (Math.abs(f.x - x) < 60 && f.y > groundTop - 120) {
-            f.kicked = 0.5 + Math.random() * 0.6;
-            f.kvx = (Math.random() < 0.5 ? -1 : 1) * (70 + Math.random() * 130);
-            f.kvy = -(120 + Math.random() * 150);
-            break;
-          }
-        }
+    function spawnSpray(x, y, dirX, count) {
+      for (let i = 0; i < count; i++) {
+        if (spray.length > 420) break;
+        spray.push({
+          x: x + (Math.random() - 0.5) * 26,
+          y: y - Math.random() * 8,
+          vx: dirX * (90 + Math.random() * 260) + (Math.random() - 0.5) * 90,
+          vy: -(160 + Math.random() * 320),
+          r: 0.9 + Math.random() * 2.1,
+          life: 1,
+          decay: 0.75 + Math.random() * 0.55,
+          spin: Math.random() * Math.PI * 2
+        });
       }
     }
 
-    // Simple hit test against the drift surface.
-    function y0InsideDrift(x) {
-      return pointer.y > h - depthAt(x) - 10;
+    function kickFlakes(x, y, dirX) {
+      let kicked = 0;
+      for (let i = 0; i < flakes.length && kicked < 8; i++) {
+        const f = flakes[i];
+        if (Math.abs(f.x - x) > 90) continue;
+        if (f.y < y - 160 || f.y > y + 30) continue;
+        f.kicked = 0.7 + Math.random() * 0.7;
+        f.kvx = dirX * (120 + Math.random() * 220) + (Math.random() - 0.5) * 80;
+        f.kvy = -(190 + Math.random() * 260);
+        kicked++;
+      }
+    }
+
+    function shovelAt(x, dt, power = 1) {
+      if (x < -50 || x > w + 50) return;
+      const y = groundAt(x) - depthAt(x) * 0.5;
+      const dirX = pointer.lastx !== undefined && Math.abs(pointer.x - pointer.lastx) > 2
+        ? Math.sign(pointer.x - pointer.lastx)
+        : (Math.random() < 0.5 ? -1 : 1);
+      let dug = 0;
+
+      const center = Math.floor((x / Math.max(1, w)) * SNOW_COLUMNS);
+      for (let i = 0; i < SNOW_COLUMNS; i++) {
+        const dist = Math.abs(i - center);
+        if (dist > 5) continue;
+        const take = Math.min(snow[i], (1 - dist / 6) * 130 * power * dt);
+        if (take <= 0) continue;
+        snow[i] -= take;
+        dug += take;
+        // The shovel throws the snow outwards instead of making it vanish.
+        // Land outside the blade's own window, otherwise the snow would just
+        // shuffle around inside the hole and the hole would never open.
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const target = center + side * (6 + Math.floor(Math.random() * 5));
+        if (target >= 0 && target < SNOW_COLUMNS) {
+          snow[target] = Math.min(SNOW_MAX_DEPTH, snow[target] + take * 0.75);
+        }
+      }
+
+      // Particles leave the blade every time it bites into the drift.
+      if (dug > 0.4 || power > 0.9) {
+        spawnSpray(x, groundAt(x) - 4, dirX, dug > 0.4 ? 5 : 2);
+        kickFlakes(x, groundAt(x), dirX);
+      }
+    }
+
+    // Pointer inside the band where snow lies? (composer top ± depth)
+    function insideDrift(x, y) {
+      if (y < groundAt(x) - depthAt(x) - 18) return false;
+      return y < groundAt(x) + 34;
     }
 
     function onPointerDown(e) {
       if (e.button === 2) return; // handled on contextmenu
-      pointer.x = e.clientX;
+      pointer.x = pointer.lastx = e.clientX;
       pointer.y = e.clientY;
       pointer.active = true;
       shovelling = true;
+      // One burst right where the button went down.
+      if (insideDrift(pointer.x, pointer.y) || depthAt(pointer.x) > 1) {
+        shovelAt(pointer.x, 0.12, 1.6);
+      }
     }
     function onPointerMove(e) {
+      pointer.lastx = pointer.x;
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       pointer.active = true;
-      // Brushing on hover should not fight with the composer, the sidebar or a
-      // dialog: only the empty stretch of the window shovels snow by itself.
       const t = e.target;
       pointer.overUi = !!(t && t.closest && t.closest(
-        'button, input, textarea, select, a, label, .composer, .modal, .sidebar, .toast-stack, .session-panel, .ctx-menu'
+        'button, input, textarea, select, a, label, .modal, .sidebar, .toast-stack, .session-panel, .ctx-menu'
       ));
     }
     function onPointerUp() { shovelling = false; }
@@ -5907,17 +5960,20 @@
       pointer.x = pointer.y = -999;
     }
     function onContextMenu(e) {
-      // Right-click inside the drift shovels it away; everywhere else the app
-      // keeps its normal context-menu behaviour.
-      if (depthAt(e.clientX) < 2 && depthAt(e.clientX - 40) < 2) return;
-      clearSnow(e.clientX);
+      // Right-click on the drift clears it locally; the app keeps its menu
+      // everywhere else.
+      if (!insideDrift(e.clientX, e.clientY) && depthAt(e.clientX) < 2) return;
+      const radius = 110;
+      for (let i = 0; i < SNOW_COLUMNS; i++) {
+        const cx = ((i + 0.5) / SNOW_COLUMNS) * w;
+        if (Math.abs(cx - e.clientX) < radius) snow[i] *= 0.1;
+      }
+      spawnSpray(e.clientX, groundAt(e.clientX), (Math.random() < 0.5 ? -1 : 1), 14);
       e.preventDefault();
     }
 
-    // The canvas stays click-through on purpose: shovelling listens on window
-    // (bubble phase), so the drift can be grabbed without the overlay swallowing
-    // clicks meant for the app behind it.
-
+    // Canvas stays click-through: shovelling listens on window (bubble phase),
+    // so buttons behind the overlay keep working.
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
@@ -5925,6 +5981,9 @@
     window.addEventListener('blur', onPointerLeave);
     window.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', resize);
+    // The composer moves when the window resizes or the chat scrolls.
+    window.addEventListener('scroll', measureBase, { passive: true, capture: true });
+    const composerEl = document.querySelector('.composer');
 
     // --- fireworks (Jan 1st) ----------------------------------------------
     const rockets = [];
@@ -5948,6 +6007,29 @@
       }
     }
 
+    // --- drift rendering ---------------------------------------------------
+    // Several stacked curves with slightly different offsets give the pile a
+    // believable, "detailed" silhouette instead of one flat line.
+    function driftCurve(strength, offsetY) {
+      const stepX = w / (SNOW_COLUMNS - 1);
+      ctx.beginPath();
+      ctx.moveTo(-4, baseY + 4);
+      for (let i = 0; i < SNOW_COLUMNS; i++) {
+        const x = i * stepX;
+        const y = baseY - shown[i] * strength + offsetY;
+        if (i === 0) ctx.lineTo(x, y);
+        else {
+          const px = (i - 1) * stepX;
+          const py = baseY - shown[i - 1] * strength + offsetY;
+          const cx = (px + x) / 2;
+          ctx.quadraticCurveTo(px, py, cx, (py + y) / 2);
+          ctx.quadraticCurveTo(x, y, x, y);
+        }
+      }
+      ctx.lineTo(w + 4, baseY + 4);
+      ctx.closePath();
+    }
+
     function drawDrift() {
       // Ease towards the target depth so chunks do not pop.
       for (let i = 0; i < SNOW_COLUMNS; i++) shown[i] += (snow[i] - shown[i]) * 0.18;
@@ -5956,30 +6038,89 @@
       for (let i = 0; i < SNOW_COLUMNS; i++) if (shown[i] > top) top = shown[i];
       if (top < 0.4) return;
 
-      const stepX = w / (SNOW_COLUMNS - 1);
-      ctx.beginPath();
-      ctx.moveTo(-2, h + 2);
-      for (let i = 0; i < SNOW_COLUMNS; i++) {
-        const x = i * stepX;
-        const y = h - shown[i];
-        if (i === 0) ctx.lineTo(x, y);
-        else {
-          const px = (i - 1) * stepX;
-          const py = h - shown[i - 1];
-          const cx = (px + x) / 2;
-          ctx.quadraticCurveTo(px, py, cx, (py + y) / 2);
-          ctx.quadraticCurveTo(x, y, x, y);
-        }
-      }
-      ctx.lineTo(w + 2, h + 2);
-      ctx.closePath();
-
-      const grad = ctx.createLinearGradient(0, h - top, 0, h);
-      grad.addColorStop(0, 'rgba(255,255,255,0.92)');
-      grad.addColorStop(0.55, 'rgba(240,246,255,0.78)');
-      grad.addColorStop(1, 'rgba(214,228,248,0.62)');
+      // Main body.
+      driftCurve(1, 0);
+      const grad = ctx.createLinearGradient(0, baseY - top, 0, baseY + 6);
+      grad.addColorStop(0, 'rgba(255,255,255,0.97)');
+      grad.addColorStop(0.5, 'rgba(243,248,255,0.88)');
+      grad.addColorStop(1, 'rgba(212,227,248,0.7)');
       ctx.fillStyle = grad;
       ctx.fill();
+
+      // A slightly smaller echo on top reads as freshly fallen powder.
+      driftCurve(0.62, -1.5);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fill();
+
+      // Fine sparkle: tiny dots scattered over the crest.
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      const stepX = w / (SNOW_COLUMNS - 1);
+      for (let i = 0; i < SNOW_COLUMNS; i++) {
+        if (shown[i] < 3) continue;
+        if (Math.random() < 0.55) continue;
+        const r = 0.5 + Math.random() * 0.9;
+        ctx.globalAlpha = 0.25 + Math.random() * 0.5;
+        ctx.beginPath();
+        ctx.arc(i * stepX + (Math.random() - 0.5) * stepX, baseY - shown[i] + Math.random() * shown[i] * 0.6, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawSpray(dt) {
+      if (!spray.length) return;
+      for (let i = spray.length - 1; i >= 0; i--) {
+        const p = spray[i];
+        p.vy += 900 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.spin += dt * 6;
+        p.life -= p.decay * dt;
+        if (p.life <= 0 || p.y > h + 20) { spray.splice(i, 1); continue; }
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life)) * 0.9;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // --- detail in the falling snow ---------------------------------------
+    // Each flake is a soft dot with a faint halo, some are drawn as microscopic
+    // hexagons, so the layer reads as snow rather than as white pixels.
+    function drawFlake(f) {
+      ctx.globalAlpha = f.alpha;
+      ctx.fillStyle = '#ffffff';
+      if (f.r > 2.1 && f.detail) {
+        // Six-spoke crystal for the bigger flakes.
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.spin || 0);
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const a = (Math.PI / 3) * k;
+          const dx = Math.cos(a) * f.r * 1.5;
+          const dy = Math.sin(a) * f.r * 1.5;
+          ctx.moveTo(-dx, -dy);
+          ctx.lineTo(dx, dy);
+        }
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (f.r > 1.8) {
+          ctx.globalAlpha = f.alpha * 0.35;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
     }
 
     function step(t) {
@@ -5988,16 +6129,26 @@
       lastTime = t;
       ctx.clearRect(0, 0, w, h);
 
-      if (pointer.active) {
-        if (shovelling) {
-          shovelAt(pointer.x, dt, 1);
-        } else if (!pointer.overUi && y0InsideDrift(pointer.x)) {
-          // Hovering the pile also brushes it, just more gently than a drag.
-          shovelAt(pointer.x, dt, 0.3);
+      // Keep the pile glued to the composer while the layout moves.
+      if (composerEl) {
+        const r = composerEl.getBoundingClientRect();
+        if (r.width > 40) {
+          baseY += (Math.max(60, r.top + 1) - baseY) * 0.25;
+          baseLeft = r.left;
+          baseRight = r.right;
         }
       }
 
-      ctx.fillStyle = '#ffffff';
+      if (pointer.active) {
+        if (shovelling) {
+          shovelAt(pointer.x, dt, 1);
+          // While held down and moving, the blade keeps throwing snow.
+          if (Math.random() < 0.6) spawnSpray(pointer.x, groundAt(pointer.x) - 2, Math.random() < 0.5 ? -1 : 1, 2);
+        } else if (!pointer.overUi && insideDrift(pointer.x, pointer.y)) {
+          shovelAt(pointer.x, dt, 0.35);
+        }
+      }
+
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
         if (f.kicked > 0) {
@@ -6028,43 +6179,38 @@
         if (f.x < -12) f.x = w + 10;
         else if (f.x > w + 12) f.x = -10;
 
-        // Landing: deposit into the drift, then start over above the window.
-        const ground = h - depthAt(f.x);
+        // Landing on the pile above the composer: add depth, then respawn.
+        const ground = groundAt(f.x) - depthAt(f.x) * 0.55;
         if (f.y >= ground) {
-          addSnow(f.x, 1.1 + f.r * 0.2);
+          addSnow(f.x, 0.9 + f.r * 0.2);
           f.y = -8;
           f.x = Math.random() * w;
           f.kicked = 0;
           f.kvy = f.kvx = 0;
+          continue;
         }
-        if (f.y < -30) { f.y = -8; }
+        if (f.y < -30) f.y = -8;
 
-        ctx.globalAlpha = f.alpha;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
+        drawFlake(f);
       }
-      ctx.globalAlpha = 1;
 
-      // Snow accumulates a little on its own so the drift reads as "growing",
-      // even before flakes land all the way across the window.
+      // Slow, even accumulation so the pile visibly grows between landings.
+      // It never regrows where the user is digging, otherwise the shovel would
+      // be fighting the loop.
       sedimentTimer += dt;
       if (sedimentTimer > 0.2) {
         sedimentTimer = 0;
-        // The drift rises everywhere, with a bit of per-column jitter, so it
-        // reads as snow piling up (~1.5 px/s) instead of a lump that appears in
-        // one random place. Landed flakes add bumps on top of this.
         const holdX = pointer.active && shovelling ? pointer.x : -999;
         for (let i = 0; i < SNOW_COLUMNS; i++) {
           if (snow[i] >= SNOW_MAX_DEPTH) continue;
-          // Don't immediately re-bury the spot the user is digging in.
           const cx = ((i + 0.5) / SNOW_COLUMNS) * w;
-          if (Math.abs(cx - holdX) < 70) continue;
+          if (Math.abs(cx - holdX) < 80) continue;
           snow[i] = Math.min(SNOW_MAX_DEPTH, snow[i] + 0.18 + Math.random() * 0.24);
         }
       }
 
       drawDrift();
+      drawSpray(dt);
 
       if (mode === 'newyear' && !reduceMotion) {
         if (Math.random() < 0.004) launchFirework();
@@ -6090,7 +6236,7 @@
         }
         ctx.globalAlpha = 1;
         ctx.fillStyle = '#ffffff';
-        for (const r of rockets) ctx.fillRect(r.x - 1, r.y, 2, 5);
+        for (const r of rockets) ctx.fillRect(r.x - 2, r.y, 3, 7);
       }
 
       raf = requestAnimationFrame(step);
@@ -6107,8 +6253,6 @@
       cancelAnimationFrame(raf);
     }
 
-    // Only pause while the window is genuinely hidden; dialogs used to be able
-    // to leave the loop stopped for good.
     const onVisibility = () => { if (document.hidden) stop(); else start(); };
     document.addEventListener('visibilitychange', onVisibility);
 
@@ -6120,15 +6264,16 @@
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('blur', onPointerLeave);
-      window.removeEventListener('resize', resize);
       window.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', measureBase, true);
       document.body.classList.remove('snow-on');
       ctx.clearRect(0, 0, w, h);
     }
 
     resize();
     if (w >= SNOW_MIN_WIDTH) start();
-    _snow = { stop, start, resize, destroy, clear: () => clearSnow() };
+    _snow = { stop, start, resize, destroy, clear: () => snow.fill(0) };
     return _snow;
   }
 
