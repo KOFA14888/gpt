@@ -1221,11 +1221,15 @@
         const oid = String(opt.id || ('o' + (oi + 1)));
         const label = escapeHtml(opt.label || opt.text || String(opt));
         const isRec = rec && (rec === oid || rec === String(oi) || rec === opt.label || rec === opt.text);
-        const selected = answered && q.answers && q.answers[qid] === (opt.label || opt.text || oid);
+        const draft = state.questionDrafts?.[q.id]?.[qid];
+        const labelOfOpt = opt.label || opt.text || oid;
+        const selected = answered && q.answers
+          ? q.answers[qid] === labelOfOpt
+          : draft === labelOfOpt;
         const cls = `question-option${isRec ? ' recommended' : ''}${selected ? ' selected' : ''}`;
         const recBadge = isRec ? '<span class="question-rec">Рекомендую</span>' : '';
         const disabled = answered ? ' disabled' : '';
-        return `<button type="button" class="${cls}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(opt.label || opt.text || String(opt))}"${disabled}>${label}${recBadge}</button>`;
+        return `<button type="button" class="${cls}" aria-pressed="${selected ? 'true' : 'false'}" data-question-set="${escapeHtml(q.id)}" data-question-id="${escapeHtml(qid)}" data-option-id="${escapeHtml(oid)}" data-option-label="${escapeHtml(opt.label || opt.text || String(opt))}"${disabled}>${label}${recBadge}</button>`;
       }).join('');
       const custom = !answered ? `
         <div class="question-custom">
@@ -2995,7 +2999,7 @@
       if (isAnthropic) {
         // Minimal Anthropic tool loop support
         const sys = messages.find(m => m.role === 'system')?.content || '';
-        const nonSystem = messages.filter(m => m.role !== 'system').map(m => {
+        const mapped = messages.filter(m => m.role !== 'system').map(m => {
           if (m.role === 'tool') {
             return { role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content || '') }] };
           }
@@ -3025,6 +3029,20 @@
           }
           return { role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') };
         });
+
+        // Anthropic requires alternating roles: merge consecutive tool_result
+        // blocks (and any adjacent user turns) into a single user message.
+        const nonSystem = [];
+        for (const m of mapped) {
+          const prev = nonSystem[nonSystem.length - 1];
+          if (prev && prev.role === m.role) {
+            const prevBlocks = Array.isArray(prev.content) ? prev.content : [{ type: 'text', text: String(prev.content || '') }];
+            const nextBlocks = Array.isArray(m.content) ? m.content : [{ type: 'text', text: String(m.content || '') }];
+            prev.content = [...prevBlocks, ...nextBlocks];
+          } else {
+            nonSystem.push({ role: m.role, content: m.content });
+          }
+        }
 
         const anthTools = tools.map(t => ({
           name: t.function.name,
@@ -3437,11 +3455,11 @@
 
     let receivedAny = false;
     let renderPending = false;
-    let lastRenderAt = 0;
 
+    // Full markdown re-render is O(n log n) per tick; adapt the cadence to the
+    // answer size so long responses stay smooth instead of pegging the CPU.
     const flushStreamRender = () => {
       renderPending = false;
-      lastRenderAt = performance.now();
       if (state._streamingMsg !== assistantMsg) return;
       const shouldStick = isNearBottom(dom.messages);
       updateMessageElement(assistantMsg.id, assistantMsg.content, { pending: false, error: false, reasoning: assistantMsg.reasoning || '' });
@@ -3451,9 +3469,9 @@
     const scheduleStreamRender = () => {
       if (renderPending) return;
       renderPending = true;
-      const elapsed = performance.now() - lastRenderAt;
-      const wait = Math.max(0, 40 - elapsed);
-      setTimeout(flushStreamRender, wait);
+      const size = (assistantMsg.content || '').length;
+      const gap = size < 4000 ? 45 : size < 12000 ? 90 : 160;
+      setTimeout(flushStreamRender, gap);
     };
 
     const onChunk = (data) => {
@@ -4614,8 +4632,12 @@
         state.questionDrafts[qsetId][qid] = label;
         const block = opt.closest('.question-block');
         if (block) {
-          block.querySelectorAll(`.question-option[data-question-id="${CSS.escape(qid)}"]`).forEach(b => b.classList.remove('selected'));
+          block.querySelectorAll(`.question-option[data-question-id="${CSS.escape(qid)}"]`).forEach(b => {
+            b.classList.remove('selected');
+            b.setAttribute('aria-pressed', 'false');
+          });
           opt.classList.add('selected');
+          opt.setAttribute('aria-pressed', 'true');
         }
         return;
       }
