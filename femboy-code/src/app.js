@@ -1721,9 +1721,14 @@
 
   function openSettingsProviderMenu() {
     if (!dom.settingsProviderMenu) return;
+    closeSettingsModelMenu();
     syncSettingsProviderPicker();
-    dom.settingsProviderMenu.classList.remove('hidden');
+    // Portal to <body> so fixed positioning is relative to viewport (not shifted by modal/overflow ancestors).
+    if (dom.settingsProviderMenu.parentElement !== document.body) {
+      document.body.appendChild(dom.settingsProviderMenu);
+    }
     positionFixedMenu(dom.settingsProviderMenu, dom.btnSettingsProviderPicker);
+    dom.settingsProviderMenu.classList.remove('hidden');
     dom.btnSettingsProviderPicker?.setAttribute('aria-expanded', 'true');
   }
   function closeSettingsProviderMenu() {
@@ -1938,9 +1943,14 @@
 
   function openSettingsModelMenu() {
     if (!dom.settingsModelMenu) return;
+    closeSettingsProviderMenu();
     syncSettingsModelPicker();
-    dom.settingsModelMenu.classList.remove('hidden');
+    // Portal to <body> so fixed positioning is relative to viewport (not shifted by modal/overflow ancestors).
+    if (dom.settingsModelMenu.parentElement !== document.body) {
+      document.body.appendChild(dom.settingsModelMenu);
+    }
     positionFixedMenu(dom.settingsModelMenu, dom.btnSettingsModelPicker);
+    dom.settingsModelMenu.classList.remove('hidden');
     setTimeout(() => dom.settingsModelSearch?.focus({ preventScroll: true }), 0);
   }
 
@@ -4765,7 +4775,7 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.13', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.14', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {
