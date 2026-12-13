@@ -237,6 +237,10 @@
     uiScale: 1,
     modelByProvider: {},
     apiKeyByProvider: {},
+    // Base URL was the only per-provider value that had no bucket: switching
+    // away from Custom wiped it and switching back had nothing to restore,
+    // which then failed every request with "API ещё не подключён".
+    baseUrlByProvider: {},
     // Honesty rule: never claim to be something it is not, never hide that it
     // runs inside Femboy Code, and say the real model if it knows it.
     systemPrompt:
@@ -576,8 +580,8 @@
     checkbox = null,
     input = null
   } = {}) {
-    if (!dom.confirmModal) return Promise.resolve(false);
-    if (_confirmResolve) { _confirmResolve(false); _confirmResolve = null; }
+    if (!dom.confirmModal) return Promise.resolve({ ok: false, dismissed: true });
+    if (_confirmResolve) { _confirmResolve({ ok: false, dismissed: true }); _confirmResolve = null; }
 
     dom.confirmTitle.textContent = title;
     dom.confirmText.textContent = text;
@@ -618,13 +622,15 @@
 
     return new Promise((resolve) => {
       _confirmResolve = (ok) => {
-        const result = ok
-          ? {
-              ok: true,
-              checked: !!(dom.confirmCheck && dom.confirmCheck.checked),
-              value: input ? String(inputEl.value || '').trim() : ''
-            }
-          : { ok: false };
+        const result = ok === 'dismiss'
+          ? { ok: false, dismissed: true }
+          : ok
+            ? {
+                ok: true,
+                checked: !!(dom.confirmCheck && dom.confirmCheck.checked),
+                value: input ? String(inputEl.value || '').trim() : ''
+              }
+            : { ok: false };
         resolve(result);
       };
     });
@@ -909,7 +915,11 @@
     const merged = { ...DEFAULT_SETTINGS, ...(raw && typeof raw === 'object' ? raw : {}) };
     merged.provider = detectProviderFromSettings(merged);
     const provider = getProviderById(merged.provider);
-    if (!merged.baseUrl) merged.baseUrl = provider.baseUrl || DEFAULT_SETTINGS.baseUrl;
+    // Custom has no preset on purpose: inheriting OpenAI's URL would quietly
+    // send the user's key to the wrong host.
+    if (!merged.baseUrl && provider.id !== 'custom') {
+      merged.baseUrl = provider.baseUrl || DEFAULT_SETTINGS.baseUrl;
+    }
     if (!merged.model) merged.model = provider.defaultModel || DEFAULT_SETTINGS.model;
     merged.temperature = Math.min(1.5, Math.max(0, Number(merged.temperature)));
     if (!Number.isFinite(merged.temperature)) merged.temperature = DEFAULT_SETTINGS.temperature;
@@ -917,6 +927,7 @@
     merged.uiScale = Number.isFinite(uiScale) ? Math.min(1.3, Math.max(0.8, uiScale)) : 1;
     if (!merged.modelByProvider || typeof merged.modelByProvider !== 'object') merged.modelByProvider = {};
     if (!merged.apiKeyByProvider || typeof merged.apiKeyByProvider !== 'object') merged.apiKeyByProvider = {};
+    if (!merged.baseUrlByProvider || typeof merged.baseUrlByProvider !== 'object') merged.baseUrlByProvider = {};
     // migrate legacy single apiKey to provider bucket
     const pid = merged.provider || 'openai';
     if (merged.apiKey && !merged.apiKeyByProvider[pid]) {
@@ -924,6 +935,14 @@
     }
     merged.apiKey = String(merged.apiKeyByProvider[pid] || merged.apiKey || '');
     merged.baseUrl = String(merged.baseUrl || '').trim().replace(/\/+$/, '');
+    // Seed the bucket from whatever single value existed before (legacy config),
+    // so an already-working Custom URL is not lost on the first save.
+    if (merged.baseUrl && !merged.baseUrlByProvider[pid]) {
+      merged.baseUrlByProvider[pid] = merged.baseUrl;
+    }
+    // And fold the active provider's bucket entry back into the live value.
+    const bucketed = merged.baseUrlByProvider[pid];
+    if (bucketed) merged.baseUrl = String(bucketed).trim().replace(/\/+$/, '');
     return merged;
   }
 
@@ -2777,7 +2796,11 @@
     setModelFieldMode(provider.id);
 
     if (applyPreset) {
-      if (provider.baseUrl) dom.settingBaseUrl.value = provider.baseUrl;
+      // Remembered URL wins, then the preset, and only Custom may end up empty
+      // (the user has to fill it in, and saving refuses while it is blank).
+      const rememberedUrl = state.settings?.baseUrlByProvider?.[provider.id];
+      if (rememberedUrl) dom.settingBaseUrl.value = rememberedUrl;
+      else if (provider.baseUrl) dom.settingBaseUrl.value = provider.baseUrl;
       else if (provider.id === 'custom') dom.settingBaseUrl.value = '';
 
       if (!keepModel) {
@@ -2950,7 +2973,10 @@
     selectProvider(providerId, { applyPreset: false });
 
     // Restore actual values after selectProvider (which may adjust hints/placeholders)
-    dom.settingBaseUrl.value = state.settings.baseUrl || getProviderById(providerId).baseUrl || '';
+    const providerForUrl = getProviderById(providerId);
+    dom.settingBaseUrl.value = state.settings.baseUrl
+      || state.settings.baseUrlByProvider?.[providerId]
+      || (providerForUrl.id === 'custom' ? '' : providerForUrl.baseUrl || '');
     dom.settingModel.value = state.settings.model || getProviderById(providerId).defaultModel || '';
     dom.settingApiKey.value = providerKey;
     if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
@@ -2967,7 +2993,44 @@
     }
   }
 
-  function closeSettings({ keepChanges = false, restoreFocus = true } = {}) {
+  // Anything typed but not saved? Used to warn before a silent cancel.
+  function settingsFormDiffers() {
+    const snap = _settingsSnapshot || {};
+    const providerId = dom.settingProvider.value || 'custom';
+    const url = dom.settingBaseUrl.value.trim().replace(/\/+$/, '');
+    const key = dom.settingApiKey.value.trim();
+    const model = dom.settingModel.value.trim();
+    const temp = String(parseFloat(dom.settingTemp.value));
+    const sys = dom.settingSystem.value.trim();
+    const scale = String(parseFloat(dom.settingUiScale?.value || '1'));
+    const snow = dom.settingSnow ? !!dom.settingSnow.checked : true;
+    return (
+      providerId !== (snap.provider || '') ||
+      url !== String(snap.baseUrl || '') ||
+      key !== String((snap.apiKeyByProvider || {})[providerId] || snap.apiKey || '') ||
+      model !== String(snap.model || '') ||
+      temp !== String(Number(snap.temperature ?? 0.7)) ||
+      sys !== String(snap.systemPrompt || '') ||
+      scale !== String(Number(snap.uiScale ?? 1)) ||
+      snow !== state.snowEnabled !== false
+    );
+  }
+
+  async function closeSettings({ keepChanges = false, restoreFocus = true, confirmDiscard = true } = {}) {
+    // Closing by cross, Esc or a click outside used to throw away a half-typed
+    // URL/key without a word. Ask once; "Сохранить" saves instead of losing it.
+    if (!keepChanges && confirmDiscard && _settingsSnapshot && settingsFormDiffers()) {
+      const answer = await openConfirm({
+        title: 'Есть несохранённые изменения',
+        text: 'Закрыть настройки без сохранения? Введённый адрес, ключ или модель пропадут.',
+        okLabel: 'Сохранить',
+        cancelLabel: 'Закрыть без сохранения',
+        checkbox: null
+      });
+      if (answer?.dismissed) return;        // Esc / click outside: stay in settings
+      if (answer?.ok) { saveSettingsFromForm(); return; }
+      // "Закрыть без сохранения" falls through to the plain close below.
+    }
     closeModalWithAnimation(dom.settingsModal);
     releaseFocusTrap();
     closeSettingsProviderMenu();
@@ -3022,6 +3085,39 @@
     _uiScaleTimer = setTimeout(doApply, delay);
   }
 
+  // Inline field error inside the settings modal: the user sees what is wrong
+  // and where, instead of the modal closing or a toast that scrolls away.
+  function showSettingsError(message, field) {
+    const modal = dom.settingsModal?.querySelector('.modal');
+    let bar = document.getElementById('settingsError');
+    if (!bar && modal) {
+      bar = document.createElement('div');
+      bar.id = 'settingsError';
+      bar.className = 'settings-error';
+      bar.setAttribute('role', 'alert');
+      const footer = modal.querySelector('.modal-footer');
+      if (footer) modal.insertBefore(bar, footer);
+      else modal.appendChild(bar);
+    }
+    if (bar) {
+      bar.textContent = message;
+      bar.classList.remove('is-hidden');
+    }
+    if (field) {
+      field.classList.add('has-error');
+      try { field.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {}
+      const input = field.matches('input, textarea') ? field : field.querySelector('input, textarea, select');
+      if (input && input.focus) input.focus({ preventScroll: true });
+      const clear = () => {
+        field.classList.remove('has-error');
+        if (bar) bar.classList.add('is-hidden');
+        input?.removeEventListener('input', clear);
+      };
+      input?.addEventListener('input', clear, { once: true });
+    }
+    return bar;
+  }
+
   function saveSettingsFromForm() {
     const providerId = dom.settingProvider.value || 'custom';
     const provider = getProviderById(providerId);
@@ -3032,15 +3128,31 @@
     const systemPrompt = dom.settingSystem.value.trim() || DEFAULT_SETTINGS.systemPrompt;
     const uiScale = Math.min(1.3, Math.max(0.8, parseFloat(dom.settingUiScale?.value || String(state.settings.uiScale ?? 1)) || (state.settings.uiScale ?? 1)));
 
+    // Custom lives or dies by its URL: refuse to save a blank one instead of
+    // silently writing '' into the config and breaking every request later.
+    if (provider.id === 'custom' && !baseUrl) {
+      showSettingsError('Custom-провайдеру нужен API Base URL — например https://api.openai.com/v1', dom.settingBaseUrl);
+      return false;
+    }
+    if (baseUrl && !/^https?:\/\//i.test(baseUrl)) {
+      showSettingsError('Base URL должен начинаться с http:// или https://', dom.settingBaseUrl);
+      return false;
+    }
+
     const apiKeyByProvider = { ...(state.settings.apiKeyByProvider || {}) };
     apiKeyByProvider[provider.id] = apiKey;
+    // The URL is per provider too, exactly like the key and the model.
+    const baseUrlByProvider = { ...(state.settings.baseUrlByProvider || {}) };
+    const resolvedUrl = baseUrl || provider.baseUrl || '';
+    if (resolvedUrl) baseUrlByProvider[provider.id] = resolvedUrl;
 
     state.settings = {
       ...state.settings,
       provider: provider.id,
-      baseUrl: baseUrl || provider.baseUrl || '',
+      baseUrl: resolvedUrl,
       apiKey,
       apiKeyByProvider,
+      baseUrlByProvider,
       model,
       temperature: Number.isFinite(temperature) ? temperature : DEFAULT_SETTINGS.temperature,
       uiScale,
@@ -3064,6 +3176,7 @@
     closeSettings({ keepChanges: true });
     showHintToast('Настройки сохранены');
     refreshModelsForCurrentProvider({ silent: true }).catch(() => {});
+    return true;
   }
 
   // One-click sanity check: can we actually reach the provider with the key
@@ -4329,10 +4442,24 @@
     const hasApiKey = Boolean(String(state.settings.apiKey || '').trim());
 
     if (!hasBaseUrl || (needsKey && !hasApiKey)) {
+      // Say precisely what is missing. The generic "API ещё не подключён" used to
+      // hide the real cause, e.g. a Custom provider whose URL was wiped.
+      const problems = [];
+      if (!hasBaseUrl) {
+        problems.push(
+          provider.id === 'custom'
+            ? 'не задан **API Base URL** для Custom-провайдера (например `https://api.openai.com/v1`)'
+            : `у провайдера **${provider.name || provider.id}** нет адреса API`
+        );
+      }
+      if (needsKey && !hasApiKey) {
+        problems.push(`не указан **API Key** для **${provider.name || provider.id}**`);
+      }
       assistantMsg.pending = false;
       assistantMsg.content =
-        "API ещё не подключён.\n\n" +
-        "Открой **Настройки** и выбери провайдера (OpenAI, OpenRouter, Anthropic, Gemini, DeepSeek, Groq, Mistral, xAI, Ollama и др.), затем укажи ключ и модель.";
+        "Запрос не отправлен: " + problems.join('; ') + ".\n\n" +
+        "Открой **Настройки** → " + (provider.name || provider.id) +
+        " и заполни недостающее поле. Модель: " + (state.settings.model || 'не выбрана') + ".";
       chat.updatedAt = nowISO();
       saveStore();
       renderActiveChat();
@@ -6249,6 +6376,10 @@
         return;
       }
       if (e.key === 'Escape') {
+        if (dom.confirmModal?.classList.contains('open')) {
+          resolveConfirm('dismiss');
+          return;
+        }
         if (state.isGenerating) {
           sendCurrentMessage(); // acts as stop while generating
           return;
@@ -6269,6 +6400,17 @@
           closeSidebarOnMobile();
         }
       }
+    });
+
+    // Enter saves the settings form: previously it did nothing at all, so a
+    // typed URL stayed only in the input until the cross threw it away.
+    dom.settingsModal?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (!t || t.tagName === 'TEXTAREA') return;
+      if (t.closest('.model-picker-menu, .model-picker-custom, .ctx-menu')) return;
+      e.preventDefault();
+      saveSettingsFromForm();
     });
 
     // Temp slider
@@ -6393,7 +6535,8 @@
     if (dom.btnConfirmCancel) dom.btnConfirmCancel.addEventListener('click', () => resolveConfirm(false));
     if (dom.confirmModal) {
       dom.confirmModal.addEventListener('click', (e) => {
-        if (e.target === dom.confirmModal) resolveConfirm(false);
+        // Clicking the backdrop is a dismissal, not a "no" to the question.
+        if (e.target === dom.confirmModal) resolveConfirm('dismiss');
       });
     }
 

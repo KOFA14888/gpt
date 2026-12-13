@@ -4129,3 +4129,22 @@ body.is-legacy-os .search-popup { background: #121212; }
 body.is-legacy-os .modal-overlay { background: rgba(0,0,0,0.72); }
 /* No translucency anywhere: older compositors show ghosting. */
 body.is-legacy-os .toast-stack .toast { background: #1a1a1a; }
+
+/* --- Inline validation inside the settings modal ------------------------- */
+.settings-error {
+  margin: 0 0 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 120, 120, 0.45);
+  background: rgba(120, 30, 30, 0.32);
+  color: #ffd9d9;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.settings-error.is-hidden { display: none; }
+.field.has-error .field-input,
+.field.has-error .field-input-wrap {
+  border-color: rgba(255, 120, 120, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(255, 100, 100, 0.16);
+}

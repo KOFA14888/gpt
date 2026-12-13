@@ -11,7 +11,7 @@
   const VFS_KEY = 'femboy_code_vfs_v1';
   // Keep the web/Android adapter version in one obvious constant (the desktop
   // build reads package.json instead).
-  const APP_VERSION = '1.3.22-android-test';
+  const APP_VERSION = '1.3.23-android-test';
 
   // Windows 7/8 report 6.1/6.2/6.3 in the user agent; 10 and 11 both say 10.
   function detectOsFromUserAgent() {
