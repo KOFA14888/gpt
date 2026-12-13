@@ -29,8 +29,9 @@
       <div class="splash-bar" aria-hidden="true"><span class="splash-bar-fill"></span></div>
     </div>
   </div>
-  <!-- Background layers (disabled; kept for JS safety) -->
-  <div class="bg-root" aria-hidden="true" style="display:none">
+  <!-- Background layers: currently unused by the design (boykisser stickers live
+       in the chat stage), kept hidden so existing JS references stay valid. -->
+  <div class="bg-root" id="bgRoot" aria-hidden="true" hidden>
     <div class="bg-image" id="bgImageA"></div>
     <div class="bg-image bg-image-b" id="bgImageB"></div>
     <div class="bg-vignette"></div>

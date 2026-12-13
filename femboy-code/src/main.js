@@ -26,10 +26,36 @@ function writeConfig(data) {
   }
 }
 
+// Remember window geometry between launches (previously it always reset to 1320x840).
+function readWindowState() {
+  const cfg = readConfig();
+  const state = cfg.windowState && typeof cfg.windowState === 'object' ? cfg.windowState : {};
+  return {
+    width: Math.max(920, Number(state.width) || 1320),
+    height: Math.max(600, Number(state.height) || 840),
+    x: Number.isFinite(state.x) ? state.x : undefined,
+    y: Number.isFinite(state.y) ? state.y : undefined,
+    maximized: !!state.maximized
+  };
+}
+
+function saveWindowState(win) {
+  try {
+    if (!win || win.isDestroyed()) return;
+    const cfg = readConfig();
+    const bounds = win.getNormalBounds ? win.getNormalBounds() : win.getBounds();
+    cfg.windowState = { ...bounds, maximized: win.isMaximized() };
+    writeConfig(cfg);
+  } catch { /* ignore */ }
+}
+
 function createWindow() {
+  const saved = readWindowState();
   const win = new BrowserWindow({
-    width: 1320,
-    height: 840,
+    width: saved.width,
+    height: saved.height,
+    x: saved.x,
+    y: saved.y,
     minWidth: 920,
     minHeight: 600,
     frame: false,
@@ -48,9 +74,13 @@ function createWindow() {
     show: false
   });
 
-  win.once('ready-to-show', () => win.show());
-  win.on('maximize', () => win.webContents.send('window:maximized-change', true));
-  win.on('unmaximize', () => win.webContents.send('window:maximized-change', false));
+  win.once('ready-to-show', () => {
+    if (saved.maximized) win.maximize();
+    win.show();
+  });
+  win.on('maximize', () => { if (!win.isDestroyed()) win.webContents.send('window:maximized-change', true); });
+  win.on('unmaximize', () => { if (!win.isDestroyed()) win.webContents.send('window:maximized-change', false); });
+  win.on('close', () => saveWindowState(win));
   win.loadFile(path.join(__dirname, 'index.html'));
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -63,12 +93,25 @@ function createWindow() {
   return win;
 }
 
-app.whenReady().then(() => {
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
   });
-});
+
+  app.whenReady().then(() => {
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

@@ -456,6 +456,7 @@
     updateBannerText: $('updateBannerText'),
     btnUpdateLater: $('btnUpdateLater'),
     btnUpdateInstall: $('btnUpdateInstall'),
+    bgRoot: $('bgRoot'),
     bgImageA: $('bgImageA'),
     bgImageB: $('bgImageB')
   };
@@ -5046,8 +5047,11 @@
     autoResizeTextarea();
     syncGeneratingUI();
 
-    // Load backgrounds (async)
-    loadBackgrounds().catch((e) => console.warn('Background load failed:', e));
+    // Backgrounds are disabled in the current design; skip the (2 MB) preload
+    // unless the layer is actually visible.
+    if (dom.bgRoot && !dom.bgRoot.hidden) {
+      loadBackgrounds().catch((e) => console.warn('Background load failed:', e));
+    }
 
     // Caret trail (Kitty/Neovide-like)
     try {

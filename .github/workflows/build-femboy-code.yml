@@ -9,7 +9,9 @@ on:
         default: "femboy-code-v1.3.14"
   push:
     branches:
-      - arena/9381e669-gpt
+      - main
+      - master
+      - "arena/**"
     paths:
       - "femboy-code/**"
       - ".github/workflows/build-femboy-code.yml"
