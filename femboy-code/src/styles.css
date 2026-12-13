@@ -318,9 +318,14 @@ body.is-maximized .app {
   gap: 10px;
   min-width: 0;
   height: 100%;
-  -webkit-app-region: no-drag;
+  -webkit-app-region: drag; /* empty space remains draggable (issue: right side after title couldn't drag) */
 }
-.titlebar-right .mode-toggle {
+.titlebar-right .mode-toggle,
+.titlebar-right .mode-btn,
+.titlebar-right .titlebar-controls,
+.titlebar-right button,
+.titlebar-right a,
+.titlebar-right input {
   -webkit-app-region: no-drag;
 }
 .titlebar-controls {
@@ -328,6 +333,13 @@ body.is-maximized .app {
   align-items: stretch;
   justify-content: flex-end;
   height: 100%;
+  -webkit-app-region: no-drag;
+}
+/* Prevent broken drag-while-maximized on frameless window; double-click/controls still restore. */
+body.is-maximized .titlebar,
+body.is-maximized .titlebar-left,
+body.is-maximized .titlebar-center,
+body.is-maximized .titlebar-right {
   -webkit-app-region: no-drag;
 }
 .win-btn {
@@ -2154,6 +2166,17 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   overflow: auto;
 }
 
+/* Inter Tight for tool/reasoning collapses */
+.reasoning-summary,
+.reasoning-content,
+.tool-event-summary,
+.tool-event-detail,
+.tool-event-label,
+.tool-event-status,
+.tool-event-empty {
+  font-family: "Inter Tight", "Inter", var(--font);
+}
+
 /* Tool events */
 .tool-events {
   display: flex;
@@ -2243,7 +2266,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .diff-line {
   display: block;
   padding: 1px 6px;
-  margin: 0 -6px;
+  margin: 0;
   border-radius: 0;
   line-height: 1.55;
 }
@@ -2716,19 +2739,37 @@ input, textarea, select, .markdown-body, .reasoning-content, .code-block pre, .c
 
 /* Tool detail: terminal + diff */
 .tool-terminal { margin: 0; }
+.tool-terminal-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #8a8a8a;
+  margin-bottom: 8px;
+  font-family: "Inter Tight", "Inter", var(--font);
+}
 .tool-terminal-cmd {
   font-family: var(--mono);
   font-size: 12px;
-  color: #e8e8e8;
+  color: #ececec;
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  padding: 4px 0 10px 0;
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
 }
-.tool-terminal-prompt { color: #9a9a9a; flex-shrink: 0; user-select: none; }
+.tool-terminal-prompt { color: #8f8f8f; flex-shrink: 0; user-select: none; }
 .tool-terminal-command { white-space: pre-wrap; word-break: break-word; min-width: 0; }
-.tool-terminal-out { margin-top: 10px; }
+.tool-terminal-out {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0,0,0,0.22);
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.tool-terminal-out .tool-terminal-label { margin-bottom: 8px; color: #7f7f7f; }
 .tool-terminal-out pre {
   margin: 0;
   white-space: pre-wrap;
@@ -2749,7 +2790,28 @@ input, textarea, select, .markdown-body, .reasoning-content, .code-block pre, .c
   font-size: 12px;
   min-width: 0;
 }
-.tool-file-name { font-weight: 700; color: #f0f0f0; flex-shrink: 0; }
+.tool-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: #f0f0f0;
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+.tool-file-chip svg { flex-shrink: 0; opacity: 0.88; }
+.tool-file-name {
+  font-weight: 700;
+  color: #f0f0f0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tool-file-path {
   color: #8e8e8e;
   font-size: 11px;
@@ -2762,14 +2824,16 @@ input, textarea, select, .markdown-body, .reasoning-content, .code-block pre, .c
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   font-family: var(--mono);
   font-size: 11px;
   line-height: 1.7;
   color: #bfc3c8;
   max-height: 280px;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
-.tool-diff .diff-line { display: block; padding: 1px 6px; margin: 0 -6px; border-radius: 0; line-height: 1.55; }
+.tool-diff .diff-line { display: block; padding: 1px 6px; margin: 0; border-radius: 0; line-height: 1.55; }
 
 /* Interpolated detail reveals */
 .tool-event[open] .tool-event-detail,

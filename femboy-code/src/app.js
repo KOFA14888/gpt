@@ -538,25 +538,35 @@
     // reserved (composer meta removed by design)
   }
 
+  let _lastTextareaH = 28;
   function autoResizeTextarea() {
     const el = dom.promptInput;
     if (!el) return;
-    const prev = el.offsetHeight || 28;
-    // measure target without transition
-    const hadTransition = el.style.transition;
+    // Fast path: measure without animation. Only animate when height actually changes.
+    const prev = _lastTextareaH || el.offsetHeight || 28;
+    const prevTransition = el.style.transition;
     el.style.transition = 'none';
     el.style.height = 'auto';
     const next = Math.max(28, Math.min(el.scrollHeight, 220));
-    // set back to previous height, then animate to next
-    el.style.height = prev + 'px';
-    void el.offsetHeight;
-    el.style.transition = hadTransition;
+    const overflow = el.scrollHeight > 220 ? 'auto' : 'hidden';
+
     if (Math.abs(prev - next) < 1) {
+      // No height change (common case while typing) — avoid forced reflow/animation.
       el.style.height = next + 'px';
-    } else {
-      el.style.height = next + 'px';
+      el.style.overflowY = overflow;
+      el.style.transition = prevTransition;
+      _lastTextareaH = next;
+      return;
     }
-    el.style.overflowY = el.scrollHeight > 220 ? 'auto' : 'hidden';
+
+    // Height changed (paste/newline/delete line): animate smoothly.
+    el.style.height = prev + 'px';
+    el.style.overflowY = overflow;
+    // Force reflow so the browser starts the transition from prev.
+    void el.offsetHeight;
+    el.style.transition = prevTransition || 'height 180ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+    el.style.height = next + 'px';
+    _lastTextareaH = next;
   }
 
   function isConfigured() {
@@ -791,17 +801,34 @@
       return `<ol>${items}</ol>`;
     });
 
-    // Tables
+    // Tables (streaming-tolerant)
     const renderTableBlock = (block) => {
-      const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
-      if (lines.length < 2) return null;
-      const isTableLine = (l) => /^\|.*\|$/.test(l);
+      let lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
+      if (lines.length < 1) return null;
+      if (!/^\|/.test(lines[0])) return null;
+      // Auto-close an incomplete last row (missing trailing pipe) while streaming
+      if (lines.length > 0 && /^\|/.test(lines[lines.length - 1]) && !/\|\s*$/.test(lines[lines.length - 1])) {
+        lines[lines.length - 1] = lines[lines.length - 1] + ' |';
+      }
+      const isTableLine = (l) => /^\|.*\|\s*$/.test(l);
       if (!lines.every(isTableLine)) return null;
-      const parseRow = (l) => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+
+      const parseRow = (l) => l.replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
       const header = parseRow(lines[0]);
+
+      // If we only have a header row so far (streaming), render a minimal table
+      if (lines.length === 1) {
+        const th = header.map((c)=>`<th style="text-align:left">${c}</th>`).join('');
+        return `<div class="table-wrap"><table><thead><tr>${th}</tr></thead><tbody></tbody></table></div>`;
+      }
+
       const sep = parseRow(lines[1]);
-      const looksSep = sep.length > 0 && sep.every(c => /^:?-{3,}:?$/.test(c.replace(/\s+/g,'')));
-      if (!looksSep) return null;
+      const isSepCell = (c) => /^:?-{1,}:?$/.test(c.replace(/\s+/g,''));
+      const looksSep = sep.length > 0 && sep.every(isSepCell);
+      // Streaming-tolerant: accept a partial separator row like "| --- | -" or "| :-- |"
+      const looksPartialSep = sep.length > 0 && sep.every(c => /^:?-*:?$/.test(c.replace(/\s+/g,''))) && sep.some(c => /-/.test(c));
+      if (!looksSep && !looksPartialSep) return null;
+
       const aligns = sep.map(c => {
         const t = c.replace(/\s+/g,'');
         const left = t.startsWith(':');
@@ -812,7 +839,7 @@
       });
       const rows = lines.slice(2).map(parseRow);
       const th = header.map((c,i)=>`<th style="text-align:${aligns[i]||'left'}">${c}</th>`).join('');
-      const body = rows.map(r => `<tr>${r.map((c,i)=>`<td style="text-align:${aligns[i]||'left'}">${c}</td>`).join('')}</tr>`).join('');
+      const body = rows.map(r => `<tr>${r.map((c,i)=>`<td style="text-align:${aligns[i]||'left'}">${c || ''}</td>`).join('')}</tr>`).join('');
       return `<div class="table-wrap"><table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`;
     };
 
@@ -1048,7 +1075,7 @@
           <span class="reasoning-summary-icon" aria-hidden="true"></span>
           <span>${isStreaming ? 'Размышление...' : 'Размышление'}</span>
         </summary>
-        <div class="reasoning-content">${escapeHtml(shown).replace(/\n/g, '<br />')}</div>
+        <div class="reasoning-content markdown-body">${renderMarkdown(shown)}</div>
       </details>
     `;
   }
@@ -1121,7 +1148,7 @@
     if (name === 'edit_file') {
       const file = fileNameFromPath(args.path);
       const diff = renderDiffHtml(args.oldText ?? '', args.newText ?? '');
-      return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
+      return `<div class="tool-file-head"><span class="tool-file-chip">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span></span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
       <div class="tool-diff"><pre><code>${diff}</code></pre></div>`;
     }
 
@@ -1131,7 +1158,7 @@
       const preview = content.slice(0, 4000);
       const body = preview.split('\n').map(l => `<span class="diff-line diff-add">${escapeHtml('+ ' + l)}</span>`).join('');
       const extra = content.length > 4000 ? `<span class="diff-line">${escapeHtml('... (обрезано)')}</span>` : '';
-      return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
+      return `<div class="tool-file-head"><span class="tool-file-chip">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span></span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>
       <div class="tool-diff"><pre><code>${body}${extra}</code></pre></div>`;
     }
 
@@ -1144,7 +1171,7 @@
       } else {
         body = '<div class="tool-event-empty">Нет деталей</div>';
       }
-      return `<div class="tool-file-head">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>${body ? `<div class="tool-terminal-out">${body}</div>` : ''}`;
+      return `<div class="tool-file-head"><span class="tool-file-chip">${fileIconSvg()}<span class="tool-file-name">${escapeHtml(file)}</span></span><span class="tool-file-path">${escapeHtml(String(args.path || ''))}</span></div>${body ? `<div class="tool-terminal-out">${body}</div>` : ''}`;
     }
 
     // fallback
@@ -1369,7 +1396,7 @@
       const reasonEl = bubble.querySelector('.reasoning-content');
       if (reasonEl) {
         const nextText = target.slice(0, nextLen);
-        const html = escapeHtml(nextText).replace(/\n/g, '<br />');
+        const html = renderMarkdown(nextText);
         if (reasonEl.innerHTML !== html) reasonEl.innerHTML = html;
         const distance = reasonEl.scrollHeight - reasonEl.scrollTop - reasonEl.clientHeight;
         if (distance > 0) {
@@ -1402,7 +1429,7 @@
     if (!isStreaming) {
       stopReasoningInterpolator(bubble);
       bubble._reasonShown = target.length;
-      const html = escapeHtml(target).replace(/\n/g, '<br />');
+      const html = renderMarkdown(target);
       if (reasonEl.innerHTML !== html) reasonEl.innerHTML = html;
       return;
     }
@@ -1654,24 +1681,40 @@
     }
   }
 
+  function getUiZoom() {
+    // On Android/web we scale via documentElement.style.zoom; on Electron zoom is handled by webContents.
+    // Fixed-position coordinates must be divided by CSS zoom, otherwise the menu shifts.
+    const z = parseFloat(document.documentElement.style.zoom || '');
+    return (Number.isFinite(z) && z > 0) ? z : 1;
+  }
+
   function positionFixedMenu(menu, anchor) {
     if (!menu || !anchor) return;
+    const z = getUiZoom();
     const r = anchor.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - r.bottom - 10;
-    const spaceAbove = r.top - 10;
-    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
-    const maxH = Math.max(160, Math.min(320, openUp ? (spaceAbove - 10) : (spaceBelow - 10)));
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const gap = 8;
+    const margin = 8;
+    const spaceBelow = vh - r.bottom - gap * z;
+    const spaceAbove = r.top - gap * z;
+    const openUp = spaceBelow < 220 * z && spaceAbove > spaceBelow;
+    const availVisual = Math.max(140 * z, (openUp ? (spaceAbove - margin * z) : (spaceBelow - margin * z)));
+    const maxH = Math.min(320, Math.round(availVisual / z));
+    const width = Math.round(r.width / z);
+    const left = Math.min(Math.round((vw - margin * z) / z - width), Math.max(margin, Math.round(r.left / z)));
     menu.style.position = 'fixed';
-    menu.style.left = Math.max(8, Math.round(r.left)) + 'px';
-    menu.style.width = Math.round(r.width) + 'px';
+    menu.style.left = left + 'px';
+    menu.style.width = width + 'px';
     menu.style.right = 'auto';
-    menu.style.maxHeight = Math.round(maxH) + 'px';
+    menu.style.maxHeight = maxH + 'px';
+    menu.style.overflowY = 'auto';
     menu.style.zIndex = '400';
     if (openUp) {
       menu.style.top = 'auto';
-      menu.style.bottom = Math.max(8, Math.round(window.innerHeight - r.top + 8)) + 'px';
+      menu.style.bottom = Math.max(margin, Math.round((vh - r.top) / z + gap)) + 'px';
     } else {
-      menu.style.top = Math.round(r.bottom + 8) + 'px';
+      menu.style.top = Math.round(r.bottom / z + gap) + 'px';
       menu.style.bottom = 'auto';
     }
   }
@@ -1935,7 +1978,7 @@
     dom.settingApiKey.value = providerKey;
     if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
     syncUiScaleLabel();
-    applyUiScale(state.settings.uiScale ?? 1);
+    applyUiScale(state.settings.uiScale ?? 1, { immediate: true });
     syncModelSelectToInput();
     if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
 
@@ -1953,7 +1996,7 @@
     // Revert live-previewed UI scale when closing without saving
     if (dom.settingUiScale) dom.settingUiScale.value = String(state.settings.uiScale ?? 1);
     syncUiScaleLabel();
-    applyUiScale(state.settings.uiScale ?? 1);
+    applyUiScale(state.settings.uiScale ?? 1, { immediate: true });
   }
 
   function syncTempLabel() {
@@ -1967,16 +2010,25 @@
     dom.uiScaleValue.textContent = Math.round(n * 100) + '%';
   }
 
-  function applyUiScale(scale) {
+  let _uiScaleTimer = 0;
+  let _uiScaleLast = 0;
+  function applyUiScale(scale, opts = {}) {
     const n = Math.min(1.3, Math.max(0.8, Number(scale) || 1));
-    if (window.femboy?.app?.setZoomFactor) {
-      document.documentElement.style.zoom = '';
-      window.femboy.app.setZoomFactor(n).catch(() => {
+    const immediate = !!opts.immediate;
+    const doApply = () => {
+      _uiScaleLast = Date.now();
+      if (window.femboy?.app?.setZoomFactor) {
+        window.femboy.app.setZoomFactor(n).catch(() => {
+          document.documentElement.style.zoom = String(n);
+        });
+      } else {
         document.documentElement.style.zoom = String(n);
-      });
-    } else {
-      document.documentElement.style.zoom = String(n);
-    }
+      }
+    };
+    clearTimeout(_uiScaleTimer);
+    if (immediate) { doApply(); return; }
+    const delay = Math.max(0, 100 - (Date.now() - _uiScaleLast));
+    _uiScaleTimer = setTimeout(doApply, delay);
   }
 
   function saveSettingsFromForm() {
@@ -2198,7 +2250,7 @@
   function applySettingsToUI() {
     syncComposerModelSelect();
     updateWelcomeNote();
-    applyUiScale(state.settings.uiScale ?? 1);
+    applyUiScale(state.settings.uiScale ?? 1, { immediate: true });
   }
 
   async function loadModelsFromProvider({ silent = false, fallbackToPresets = false } = {}) {
@@ -3808,36 +3860,72 @@
     function syncMirrorStyles() {
       const cs = getComputedStyle(textarea);
       const props = [
-        'fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','textTransform',
-        'wordSpacing','textIndent','paddingTop','paddingRight','paddingBottom','paddingLeft',
+        'fontFamily','fontSize','fontWeight','fontStyle','fontStretch','fontVariant','fontKerning',
+        'fontFeatureSettings','fontVariationSettings',
+        'letterSpacing','textTransform','wordSpacing','textIndent','tabSize',
+        'paddingTop','paddingRight','paddingBottom','paddingLeft',
         'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth',
-        'lineHeight','boxSizing'
+        'borderTopStyle','borderRightStyle','borderBottomStyle','borderLeftStyle',
+        'lineHeight','boxSizing','whiteSpace','wordBreak','overflowWrap','wordWrap',
+        'textAlign','direction'
       ];
       for (const p of props) mirror.style[p] = cs[p];
-      mirror.style.width = cs.width;
-      lastLineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.65 || 20;
+      mirror.style.overflow = 'hidden';
+      mirror.style.overflowWrap = cs.overflowWrap || cs.wordWrap || 'break-word';
+      // Use fractional layout width minus actual scrollbar width to avoid 1px rounding mismatches
+      // (a 1px mismatch makes long wrapped lines reflow and the caret jumps by whole lines).
+      const r = textarea.getBoundingClientRect();
+      const bL = parseFloat(cs.borderLeftWidth) || 0;
+      const bR = parseFloat(cs.borderRightWidth) || 0;
+      const sbw = Math.max(0, r.width - bL - bR - textarea.clientWidth);
+      const w = Math.max(0, r.width - sbw);
+      mirror.style.width = w + 'px';
+      lastLineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.7 || 20;
       mirrorDirty = false;
     }
 
     function measureCaretRect() {
       if (mirrorDirty) syncMirrorStyles();
+      // Scrollbar can appear/disappear as text grows (overflow auto <-> hidden), which changes wrapping width.
+      const cs2 = getComputedStyle(textarea);
+      const r2 = textarea.getBoundingClientRect();
+      const bL2 = parseFloat(cs2.borderLeftWidth) || 0;
+      const bR2 = parseFloat(cs2.borderRightWidth) || 0;
+      const sbw2 = Math.max(0, r2.width - bL2 - bR2 - textarea.clientWidth);
+      const targetW = Math.max(0, r2.width - sbw2) + 'px';
+      if (mirror.style.width !== targetW) {
+        mirror.style.width = targetW;
+      }
+      // Keep wrapping/font metrics in sync (some browsers report them differently; also caret height must track font)
+      if (mirror.style.whiteSpace !== cs2.whiteSpace) mirror.style.whiteSpace = cs2.whiteSpace;
+      if (mirror.style.overflowWrap !== (cs2.overflowWrap || cs2.wordWrap)) mirror.style.overflowWrap = cs2.overflowWrap || cs2.wordWrap || 'break-word';
+      if (mirror.style.wordBreak !== cs2.wordBreak) mirror.style.wordBreak = cs2.wordBreak;
+      lastLineHeight = parseFloat(cs2.lineHeight) || parseFloat(cs2.fontSize) * 1.7 || lastLineHeight;
       const value = textarea.value || '';
       const pos = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : value.length;
       const before = value.slice(0, pos);
-      const after = value.slice(pos) || '.';
 
       mirror.textContent = '';
-      mirror.appendChild(document.createTextNode(before));
+      const textNode = document.createTextNode(before);
+      mirror.appendChild(textNode);
+      // Marker: WORD JOINER (U+2060) is zero-width and does NOT create a line-break opportunity.
+      // (The previous ZWSP U+200B created break opportunities and the extra "after" text changed wrapping,
+      // which made the caret offset jump on long/wrapped input.)
       const marker = document.createElement('span');
-      marker.textContent = '\u200b';
+      marker.textContent = '\u2060';
+      marker.style.display = 'inline-block';
+      marker.style.width = '0';
+      marker.style.padding = '0';
+      marker.style.border = '0';
+      marker.style.lineHeight = 'inherit';
       mirror.appendChild(marker);
-      mirror.appendChild(document.createTextNode(after));
 
       const mirrorRect = mirror.getBoundingClientRect();
       const markerRect = marker.getBoundingClientRect();
       const taRect = textarea.getBoundingClientRect();
       const shellRect = shell.getBoundingClientRect();
 
+      // Use marker top/left; for wrapped lines this matches the caret origin.
       const x = (markerRect.left - mirrorRect.left) - textarea.scrollLeft + (taRect.left - shellRect.left);
       const y = (markerRect.top - mirrorRect.top) - textarea.scrollTop + (taRect.top - shellRect.top);
       const h = Math.max(14, lastLineHeight);
@@ -4240,7 +4328,7 @@
     const titlebar = document.querySelector('.titlebar');
     if (titlebar) {
       titlebar.addEventListener('dblclick', (e) => {
-        if (e.target.closest('.titlebar-controls')) return;
+        if (e.target.closest('.titlebar-controls, .mode-toggle, .mode-btn, button, a, input, select, textarea, .no-drag')) return;
         window.femboy?.window?.maximize();
       });
     }
@@ -4494,14 +4582,14 @@
         if (!(pmenu.contains(e.target) || (pbtn && pbtn.contains(e.target)))) closeSettingsProviderMenu();
       }
     });
-    window.addEventListener('resize', () => {
+    const repositionSettingsMenus = () => {
       if (dom.settingsModelMenu && !dom.settingsModelMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsModelMenu, dom.btnSettingsModelPicker);
       if (dom.settingsProviderMenu && !dom.settingsProviderMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsProviderMenu, dom.btnSettingsProviderPicker);
-    });
-    dom.settingsModal?.addEventListener('scroll', () => {
-      if (dom.settingsModelMenu && !dom.settingsModelMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsModelMenu, dom.btnSettingsModelPicker);
-      if (dom.settingsProviderMenu && !dom.settingsProviderMenu.classList.contains('hidden')) positionFixedMenu(dom.settingsProviderMenu, dom.btnSettingsProviderPicker);
-    }, { passive: true });
+    };
+    window.addEventListener('resize', repositionSettingsMenus);
+    window.addEventListener('scroll', repositionSettingsMenus, { passive: true });
+    dom.settingsModal?.addEventListener('scroll', repositionSettingsMenus, { passive: true });
+    dom.settingsModal?.querySelector('.modal')?.addEventListener('scroll', repositionSettingsMenus, { passive: true });
     if (dom.btnAttach && dom.fileInput) {
       dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
       dom.fileInput.addEventListener('change', onFilesSelected);
@@ -4677,7 +4765,7 @@
     checkForUpdatesOnLaunch();
 
     // Subtle: show version in console
-    console.log('%cFemboy Code%c v1.3.12', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
+    console.log('%cFemboy Code%c v1.3.13', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
   function hideSplash() {
