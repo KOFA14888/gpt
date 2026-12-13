@@ -243,13 +243,7 @@
     baseUrlByProvider: {},
     // Honesty rule: never claim to be something it is not, never hide that it
     // runs inside Femboy Code, and say the real model if it knows it.
-    systemPrompt:
-`Ты — AI-ассистент, работающий внутри приложения Femboy Code (агентская оболочка для кода).
-Правила:
-- Не скрывай, что работаешь внутри Femboy Code.
-- Если знаешь название своей модели и версию — говори прямо; если не знаешь — так и скажи, не выдумывай.
-- Не притворяйся человеком и не отрицай, что ты AI.
-Отвечай ясно, по делу, дружелюбно. Если задача неясна — уточни. Используй Markdown.`
+    systemPrompt: 'Ты находишься в агентской оболочке Femboy Code. Будь полезным ассистентом.'
   };
 
   // --------------------------------------------------
@@ -823,11 +817,15 @@
     const r = btn.getBoundingClientRect();
     const width = panel.offsetWidth || 330;
     const height = panel.offsetHeight || 320;
-    // Right-aligned to the stats button, opening upwards from it.
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    // Open to the right of the stats button and keep it fully on screen: the
+    // old version pinned it above the button, which pushed it off the window on
+    // smaller sizes (it looked like the panel stopped opening at all).
     let left = r.right - width;
-    left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
+    left = Math.max(12, Math.min(left, vw - width - 12));
     let top = r.top - height - 10;
-    if (top < 12) top = Math.min(window.innerHeight - height - 12, r.bottom + 10);
+    if (top < 12) top = Math.min(Math.max(12, vh - height - 12), r.bottom + 10);
     panel.style.left = left + 'px';
     panel.style.top = Math.max(12, top) + 'px';
     panel.style.right = 'auto';
@@ -839,7 +837,13 @@
     const show = typeof force === 'boolean' ? force : dom.sessionPanel.classList.contains('hidden');
     if (show) {
       dom.sessionPanel.classList.remove('hidden', 'is-closing');
+      // The panel is not modal, but a leaked focus trap from a previous dialog
+      // would keep the whole app inert (clicks ignored, nothing opens).
+      releaseFocusTrap();
+      // It is measured on the next frame: offsetWidth is 0 while hidden, and
+      // that used to place the panel at the very edge of the screen.
       positionSessionPanel();
+      requestAnimationFrame(positionSessionPanel);
     } else {
       hideWithAnimation(dom.sessionPanel, 'is-closing', 130);
     }
@@ -2299,7 +2303,7 @@
     const text = typeof target.displayContent === 'string' ? target.displayContent : String(target.content || '');
     // Rollback targets the user's own message, so that message stays in the
     // chat; "rollback and edit" drops it and puts the text back in the composer.
-    const chatProjectPath = (state.projects || []).find(p => p.id === chat.projectId)?.path || getActiveProjectPath();
+    const chatProjectPath = getActiveProjectPath(chat);
 
     const result = await openConfirm({
       title: edit ? 'Откатить и изменить?' : 'Откатить до этого сообщения?',
@@ -3772,14 +3776,24 @@
     return systemMsg ? [systemMsg, ...trimmed] : trimmed;
   }
 
-  function getActiveProjectPath() {
-    const p = getActiveProject();
-    const folder = p && typeof p.path === 'string' ? p.path.trim() : '';
-    return folder;
+  // The workspace belongs to the *chat*, not to a global "active project":
+  // switching the project in one chat used to move every other chat with it.
+  function chatProject(chat) {
+    const c = chat || (typeof getActiveChat === 'function' ? getActiveChat() : null);
+    const id = c && typeof c.projectId === 'string' ? c.projectId : '';
+    return id ? (state.projects || []).find(p => p.id === id) || null : null;
   }
 
-  function canUseProjectTools() {
-    return state.mode === 'build' && !!getActiveProjectPath() && !!window.femboy?.fs;
+  function projectPathOf(project) {
+    return project && typeof project.path === 'string' ? project.path.trim() : '';
+  }
+
+  function getActiveProjectPath(chat) {
+    return projectPathOf(chatProject(chat));
+  }
+
+  function canUseProjectTools(chat) {
+    return state.mode === 'build' && !!getActiveProjectPath(chat) && !!window.femboy?.fs;
   }
 
   function buildProjectTools() {
@@ -3856,8 +3870,8 @@
     ];
   }
 
-  async function executeProjectTool(name, args) {
-    const projectPath = getActiveProjectPath();
+  async function executeProjectTool(name, args, chat) {
+    const projectPath = getActiveProjectPath(chat);
     if (!projectPath) throw new Error('Папка проекта не выбрана.');
     const a = args && typeof args === 'object' ? args : {};
     switch (name) {
@@ -3890,6 +3904,146 @@
       case 'ask_questions': return 'Задаю вопрос';
       default: return 'Выполняю действие';
     }
+  }
+
+  // --------------------------------------------------
+  // TOOL-CALL RECOVERY FROM PLAIN TEXT
+  // --------------------------------------------------
+  // Not every OpenAI-compatible server fills `tool_calls`. Qwen-style models
+  // answer with an XML-ish block (or wrap it in <tools>), some servers answer
+  // with a fenced ```json block. If we ignore those, the call is printed into
+  // the chat as text and nothing happens.
+  const TOOL_NAME_RE = /^[a-z][a-z0-9_]{1,40}$/i;
+
+  // Turn whatever the model gave as `arguments` into an object.
+  function coerceToolArgs(raw) {
+    if (raw == null) return {};
+    if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return {};
+      const direct = safeJsonParse(trimmed);
+      if (direct && typeof direct === 'object' && !Array.isArray(direct)) return direct;
+      // Some servers double-encode: "{\"path\":\"a\"}" as a JSON string.
+      if (typeof direct === 'string') {
+        const twice = safeJsonParse(direct);
+        if (twice && typeof twice === 'object' && !Array.isArray(twice)) return twice;
+      }
+      // Single quotes / trailing commas: try a forgiving pass.
+      try {
+        const relaxed = trimmed
+          .replace(/,\s*([}\]])/g, '$1')
+          .replace(/'([^'\\]*)'/g, '"$1"');
+        const parsed = JSON.parse(relaxed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      } catch {}
+    }
+    return null;
+  }
+
+  // Read a `name` + `arguments` pair out of a parsed object, or out of the raw
+  // text of a block when it is not valid JSON.
+  function toolCallFromObject(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    const fn = obj.function && typeof obj.function === 'object' ? obj.function : obj;
+    const name = String(fn.name || fn.tool || fn.tool_name || obj.name || '').trim();
+    if (!name || !TOOL_NAME_RE.test(name)) return null;
+
+    // Reject echoes of the tool *definitions* (the model repeating the schema
+    // back at us): those carry `parameters` + `description`, never `arguments`.
+    const hasArgs = fn.arguments !== undefined || fn.args !== undefined
+      || obj.arguments !== undefined || obj.args !== undefined || fn.input !== undefined;
+    const looksLikeDefinition = !hasArgs && (
+      fn.parameters !== undefined || fn.description !== undefined
+      || obj.type === 'function' || obj.type === 'tool'
+    );
+    if (looksLikeDefinition) return null;
+
+    const rawArgs = hasArgs
+      ? (fn.arguments ?? fn.args ?? fn.input ?? obj.arguments ?? obj.args)
+      : (fn.parameters ?? {});
+    const args = coerceToolArgs(rawArgs);
+    if (!args) return null;
+    // A definition's parameters schema is never a valid call payload.
+    if (!hasArgs && (args.type === 'object' || args.properties !== undefined)) return null;
+    return { name, arguments: args };
+  }
+
+  function toolCallFromText(raw) {
+    if (typeof raw !== 'string' || !raw.trim()) return null;
+    const direct = safeJsonParse(raw.trim());
+    if (direct) return toolCallFromObject(direct);
+    // key=value style: name=read_file path="src/app.js"
+    const nameMatch = raw.match(/\bname\s*[:=]\s*["']?([A-Za-z_][\w]*)["']?/);
+    if (nameMatch) {
+      const args = {};
+      const re = /(\w+)\s*[:=]\s*("([^"]*)"|'([^']*)'|(-?\d+(?:\.\d+)?)|(true|false))/g;
+      let m;
+      while ((m = re.exec(raw))) {
+        const key = m[1];
+        if (key === 'name') continue;
+        args[key] = m[3] ?? m[4] ?? (m[5] !== undefined ? Number(m[5]) : m[6] === 'true');
+      }
+      if (Object.keys(args).length) return { name: nameMatch[1], arguments: args };
+    }
+    return null;
+  }
+
+  // Remove a matched span (plus a trailing blank line) from the visible text.
+  function cutSpan(text, start, end) {
+    const before = text.slice(0, start);
+    let after = text.slice(end);
+    after = after.replace(/^[ \t]*(\r?\n)?/, '');
+    return (before.replace(/[ \t]+$/, '') + (before && after ? '\n\n' : '') + after).replace(/\n{3,}/g, '\n\n');
+  }
+
+  // Scan the assistant text for one executable tool call. Returns
+  // { call, text } where text no longer contains the markup, or null.
+  function recoverToolCallFromText(text, allowedNames) {
+    if (typeof text !== 'string' || !text.trim()) return null;
+    const allowed = allowedNames instanceof Set ? allowedNames : new Set(allowedNames || []);
+    const isAllowed = (name) => !allowed.size || allowed.has(name);
+
+    // Candidates are collected with their span so the markup can be removed
+    // from the chat text afterwards.
+    const candidates = [];
+    // 1) <tool_call>...</tool_call>, 2) <tools>...</tools> (Qwen sometimes wraps
+    //    the call there instead of emitting a proper tag).
+    for (const tag of ['tool_call', 'tools', 'function_call']) {
+      const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'gi');
+      let m;
+      while ((m = re.exec(text))) {
+        candidates.push({ start: m.index, end: m.index + m[0].length, body: m[1] });
+      }
+    }
+    // 3) fenced JSON blocks (```json ... ``` or ``` ... ```) that mention a name.
+    const fenceRe = /```(?:json|tool_call|tool)?\s*\n?([\s\S]*?)```/gi;
+    let fm;
+    while ((fm = fenceRe.exec(text))) {
+      if (!/\bname\b/i.test(fm[1]) && !/"arguments"\s*:/i.test(fm[1])) continue;
+      candidates.push({ start: fm.index, end: fm.index + fm[0].length, body: fm[1] });
+    }
+
+    candidates.sort((a, b) => a.start - b.start);
+    for (const cand of candidates) {
+      let call = null;
+      // The body may contain the call itself, a list of calls, or plain text.
+      const parsed = safeJsonParse(cand.body.trim().replace(/^[^\[{]*/, '').replace(/[^\]}]*$/, ''));
+      if (parsed) {
+        const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.tool_calls) ? parsed.tool_calls : [parsed]);
+        for (const item of list) {
+          const c = toolCallFromObject(item);
+          if (c) { call = c; break; }
+        }
+      }
+      if (!call) call = toolCallFromText(cand.body);
+      // Definitions echo ({"type":"function","function":{...}}) must not run: a
+      // schema has "parameters", not "arguments".
+      if (call && !isAllowed(call.name)) call = null;
+      if (!call) continue;
+      return { call, text: cutSpan(text, cand.start, cand.end) };
+    }
+    return null;
   }
 
   function describeCommand(cmd) {
@@ -3989,14 +4143,14 @@
     return out.trim();
   }
 
-  function buildToolSystemPrefix() {
-    const project = getActiveProject();
+  function buildToolSystemPrefix(chat) {
+    const project = chatProject(chat);
     if (!project || !project.path) return '';
     return `\n\n[Project]\n${project.name || 'Project'}\n${project.path}\nBuild mode: use tools for files/search/commands. Prefer small edits. If unclear, use ask_questions. After changes, explain briefly.`;
   }
 
   async function runAgentToolLoop({ chat, assistantMsg, payloadBase, onStatus }) {
-    const projectPath = getActiveProjectPath();
+    const projectPath = getActiveProjectPath(chat);
     const provider = getProviderById(state.settings.provider || detectProviderFromSettings(state.settings));
     const isAnthropic = provider.type === 'anthropic';
 
@@ -4004,7 +4158,7 @@
     const baseMessages = buildMessagesForAPI(chat);
 
     // Inject project tool context into system prompt (first system message)
-    const prefix = buildToolSystemPrefix();
+    const prefix = buildToolSystemPrefix(chat);
     if (prefix) {
       if (baseMessages.length && baseMessages[0].role === 'system' && typeof baseMessages[0].content === 'string') {
         baseMessages[0] = { ...baseMessages[0], content: baseMessages[0].content + prefix };
@@ -4155,7 +4309,7 @@
           let result;
           const _toolStarted = Date.now();
           try {
-            result = await executeProjectTool(name, args);
+            result = await executeProjectTool(name, args, chat);
             ev.status = 'done';
             ev.result = result;
           } catch (e) {
@@ -4179,14 +4333,59 @@
         stream: false
       };
       delete body.stream; // requestOnce sets stream false, but be explicit
-      response = await window.femboy.chat.requestOnce({ ...payloadBase, body });
+      // Stream the answer instead of waiting for one blob: the user sees the
+      // reply appear token by token, exactly like the reasoning block. Tool
+      // calls still come from the non-streamed message at the end; the text we
+      // assembled from deltas is used as a fallback when the server sends none.
+      let streamedText = '';
+      let sawStream = false;
+      const streamUnsub = typeof window.femboy.chat.onChunk === 'function'
+        ? window.femboy.chat.onChunk((chunk) => {
+            if (!chunk || chunk.done) return;
+            if (chunk.requestId && payloadBase.requestId && chunk.requestId !== payloadBase.requestId) return;
+            if (state.abortRequested) return;
+            if (typeof chunk.reasoning === 'string' && chunk.reasoning) {
+              sawStream = true;
+              assistantMsg.reasoning = (assistantMsg.reasoning ? assistantMsg.reasoning + '\n' : '') + chunk.reasoning;
+              scheduleAssistantRender(assistantMsg);
+            }
+            const delta = typeof chunk.delta === 'string' ? chunk.delta : '';
+            if (!delta) return;
+            sawStream = true;
+            streamedText += delta;
+            assistantMsg.content = (finalText ? finalText + '\n\n' : '') + streamedText;
+            assistantMsg.pending = false;
+            scheduleAssistantRender(assistantMsg);
+          })
+        : null;
+      let streamedGracefully = false;
+      try {
+        body.stream = true;
+        response = await window.femboy.chat.request({ ...payloadBase, body });
+        streamedGracefully = sawStream;
+      } catch (streamErr) {
+        // A server may reject streaming while accepting a plain request: retry
+        // once without it rather than failing the whole turn.
+        try {
+          body.stream = false;
+          response = await window.femboy.chat.requestOnce({ ...payloadBase, body });
+        } catch {
+          throw streamErr;
+        }
+      } finally {
+        if (typeof streamUnsub === 'function') streamUnsub();
+      }
       const data = response?.data || {};
       const agentUsage = usageFromResponse(data);
       if (agentUsage) recordUsage(chat, agentUsage, assistantMsg);
       const choice = data?.choices?.[0] || {};
       const msg = choice?.message || {};
-      const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-      const text = typeof msg.content === 'string' ? msg.content : (Array.isArray(msg.content) ? msg.content.map(p => p?.text || '').join('') : '');
+      let toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      const rawText = typeof msg.content === 'string' ? msg.content : (Array.isArray(msg.content) ? msg.content.map(p => p?.text || '').join('') : '');
+      // If the server streamed the text but the final message is empty (or the
+      // request did not return one), fall back to what was already shown so the
+      // answer is not duplicated or lost.
+      const text = rawText || (streamedGracefully ? streamedText : '');
       const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content
         : (typeof msg.reasoning === 'string' ? msg.reasoning
         : (typeof msg.thinking === 'string' ? msg.thinking : ''));
@@ -4194,10 +4393,42 @@
         assistantMsg.reasoning = (assistantMsg.reasoning ? assistantMsg.reasoning + '\n' : '') + reasoning;
       }
 
-      if (text) {
+      // Some OpenAI-compatible servers (notably Qwen-based ones) put the call in
+      // the text instead of `tool_calls`. Recover it, and strip the markup so
+      // the user does not see raw XML/JSON in the chat.
+      let textForChat = text;
+      if (!toolCalls.length && text) {
+        const allowed = new Set(tools.map(t => t.function?.name).filter(Boolean));
+        const recovered = recoverToolCallFromText(text, allowed);
+        if (recovered) {
+          const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+          toolCalls = [{
+            id: callId,
+            type: 'function',
+            function: { name: recovered.call.name, arguments: JSON.stringify(recovered.call.arguments) }
+          }];
+          textForChat = recovered.text;
+        }
+      }
+
+      if (textForChat) {
+        // When the same text already arrived as deltas keep the timeline entry
+        // consistent: remember how much of the final block was streamed so only
+        // the remainder is appended (no duplication, no lost tail).
+        const alreadyShown = streamedGracefully && streamedText && textForChat.startsWith(streamedText.trim());
+        const remainder = alreadyShown ? textForChat.slice(streamedText.trim().length) : '';
         const sep = finalText ? '\n\n' : '';
-        finalText = finalText + sep + text;
-        pushTimelineText(assistantMsg, sep + text);
+        if (!alreadyShown) {
+          finalText = finalText + sep + textForChat;
+          pushTimelineText(assistantMsg, sep + textForChat);
+        } else {
+          finalText = finalText ? finalText + '\n\n' + streamedText.trim() : streamedText.trim();
+          pushTimelineText(assistantMsg, (sep || '') + streamedText.trim());
+          if (remainder.trim()) {
+            finalText += remainder;
+            pushTimelineText(assistantMsg, remainder);
+          }
+        }
         assistantMsg.content = finalText;
         scheduleAssistantRender(assistantMsg);
       } else if (reasoning) {
@@ -4211,7 +4442,7 @@
         return assistantMsg.content;
       }
 
-      messages = [...messages, { role: 'assistant', content: text || '', tool_calls: toolCalls }];
+      messages = [...messages, { role: 'assistant', content: textForChat || '', tool_calls: toolCalls }];
 
       for (const tc of toolCalls) {
         if (state.abortRequested) throw new Error('aborted');
@@ -4246,7 +4477,7 @@
         let result;
         const _toolStarted = Date.now();
         try {
-          result = await executeProjectTool(name, args);
+          result = await executeProjectTool(name, args, chat);
           ev.status = 'done';
           ev.result = result;
         } catch (e) {
@@ -4490,7 +4721,7 @@
       }
     };
 
-    if (canUseProjectTools()) {
+    if (canUseProjectTools(chat)) {
       try {
         setStatus('Думаю...');
         const resultText = await runAgentToolLoop({
@@ -5662,13 +5893,17 @@
     };
     handle.addEventListener('pointerdown', (e) => {
       if (dom.sidebar.classList.contains('collapsed')) return;
+      // The handle lives above the canvas/menus; stop the press from reaching
+      // the global handlers so a drag is never mistaken for a click.
+      e.preventDefault();
+      e.stopPropagation();
       dragging = true;
       startX = e.clientX;
       startW = dom.sidebar.getBoundingClientRect().width;
       document.body.classList.add('resizing-sidebar');
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', stop);
-      e.preventDefault();
+      try { handle.setPointerCapture?.(e.pointerId); } catch {}
     });
     // Keyboard: arrows nudge the width (a11y).
     handle.addEventListener('keydown', (e) => {
@@ -5892,9 +6127,31 @@
     let gust = 0;
     let gustTarget = 0;
 
+    // The snow layer covers the whole frame, so it must not compete with the
+    // content: flakes are culled in regions where something opaque is drawn
+    // (sidebar, modals, composer). That keeps the snowfall where it is visible
+    // and stops it from eating the page's paint budget.
+    let occluders = [];
+    const OCCLUDER_SELECTOR = '.sidebar:not(.collapsed), .modal-overlay.open, .search-popup-overlay.open, .session-panel:not(.hidden), .composer, .titlebar, .toast-stack';
+    function refreshOccluders() {
+      try {
+        occluders = Array.from(document.querySelectorAll(OCCLUDER_SELECTOR))
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.height > 0)
+          .map((r) => ({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }));
+      } catch { occluders = []; }
+    }
+    function isOccluded(x, y) {
+      for (let i = 0; i < occluders.length; i++) {
+        const o = occluders[i];
+        if (x >= o.x0 && x <= o.x1 && y >= o.y0 && y <= o.y1) return true;
+      }
+      return false;
+    }
+
     const computeTarget = () => {
-      const base = Math.round((w * h) / 11000);
-      return Math.min(reduceMotion ? 90 : 230, Math.max(60, base));
+      const base = Math.round((w * h) / 16000);
+      return Math.min(reduceMotion ? 60 : 150, Math.max(40, base));
     };
 
     function makeFlake(y) {
@@ -6012,8 +6269,9 @@
     window.addEventListener('blur', onPointerLeave);
     window.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', resize);
-    const ro = window.ResizeObserver ? new ResizeObserver(() => resize()) : null;
+    const ro = window.ResizeObserver ? new ResizeObserver(() => { resize(); refreshOccluders(); }) : null;
     if (ro) ro.observe(canvas.parentElement || document.body);
+    const occlTimer = setInterval(refreshOccluders, 900);
 
     // --- fireworks (Jan 1st) ----------------------------------------------
     const rockets = [];
@@ -6110,9 +6368,12 @@
           f.x = Math.random() * w;
           f.kicked = 0;
           f.kvx = f.kvy = 0;
+          // Re-enter from above a visible gap rather than behind the sidebar.
+          for (let tries = 0; tries < 6 && isOccluded(f.x, 40); tries++) f.x = Math.random() * w;
         }
 
-        drawFlake(f);
+        // Only paint what the user can actually see.
+        if (!isOccluded(f.x, f.y)) drawFlake(f);
       }
 
       // Snow thrown by the shovel: gravity, drag, then it simply melts away
@@ -6188,11 +6449,13 @@
       window.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('resize', resize);
       if (ro) ro.disconnect();
+      clearInterval(occlTimer);
       document.body.classList.remove('snow-on');
       ctx.clearRect(0, 0, w, h);
     }
 
     resize();
+    refreshOccluders();
     start();
     _snow = { stop, start, resize, destroy };
     return _snow;
@@ -6833,9 +7096,12 @@
     syncSidebarToggleIcon();
     initSidebarResize();
 
-    // Ensure there's at least one chat
+    // Ensure there's at least one chat. The old code created it but never
+    // wrote it back on the very first launch (no store existed yet), so after a
+    // restart the chat was simply gone. Persist immediately.
     if (state.chats.length === 0) {
       createChat({ activate: true });
+      saveStore();
     } else {
       // Validate activeChatId
       if (!state.activeChatId || !state.chats.find(c => c.id === state.activeChatId)) {

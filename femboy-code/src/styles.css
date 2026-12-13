@@ -20,7 +20,7 @@
   --radius-xs: 8px;
   --transition: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --titlebar-h: 42px;
-  --sidebar-w: 272px;
+  --sidebar-w: 300px;
   --font: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -2022,10 +2022,16 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 /* Sidebar toggle / search / extras */
 .sidebar-top-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
+/* The wordmark shrinks; the action button keeps its size. Previously the title
+   could grow under the search icon and they overlapped. */
+.sidebar-brand { flex: 1 1 auto; min-width: 0; }
+.sidebar-brand-title { overflow: hidden; text-overflow: ellipsis; }
+.sidebar-top-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
 .sidebar-hide-btn {
   width: 32px;
   height: 32px;
@@ -3563,9 +3569,10 @@ body.snow-on .snow-canvas { display: block; }
 .sidebar-resizer {
   position: absolute;
   top: 0;
-  right: -3px;
+  right: -4px;
   bottom: 0;
-  width: 6px;
+  width: 10px;
+  touch-action: none;
   cursor: col-resize;
   z-index: 6;
   background: transparent;
@@ -3715,10 +3722,10 @@ body.resizing-sidebar .sidebar { transition: none; }
 .composer-toolbar { border-top: none; }
 .attachments-row:empty { display: none; }
 
-/* --- 12) no resize handles while maximized ---------------------------- */
-body.is-maximized .app-main,
-body.is-maximized .sidebar-resizer { cursor: default; }
-body.is-maximized .sidebar-resizer { display: none; }
+/* --- 12) window frames are not resizable while maximized ---------------
+   The sidebar is *not* a window frame: its handle must keep working. Only the
+   app-main cursor hint goes away. */
+body.is-maximized .app-main { cursor: default; }
 
 /* --- 6) tool chips: no box, collapse like the reasoning block ---------- */
 .tool-events { gap: 0; margin: 2px 0 8px 0; }
