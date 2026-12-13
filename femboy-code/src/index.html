@@ -10,8 +10,8 @@
   <title>Femboy Code</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Only the two families the theme actually uses (Manrope + JetBrains Mono). -->
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,100..900;1,100..900&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -203,7 +203,7 @@
                 </div>
               </div>
 
-              <div class="message-list" id="messageList"></div>
+              <div class="message-list" id="messageList" aria-live="polite" aria-atomic="false"></div>
             </div>
 
             <div class="composer-wrap">
@@ -226,7 +226,7 @@
                       </button>
                       <div class="composer-model-menu hidden" id="composerModelMenu" role="listbox" aria-label="Модели"></div>
                     </div>
-                    <span class="composer-status" id="statusText"></span>
+                    <span class="composer-status" id="statusText" role="status" aria-live="polite"></span>
                   </div>
                   <div class="composer-toolbar-right">
                     <button class="attach-btn" id="btnAttach" title="Прикрепить файл" aria-label="Прикрепить файл" type="button">
@@ -451,7 +451,7 @@
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="platform-web.js"></script>
   <script src="app.js"></script>

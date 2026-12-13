@@ -12,7 +12,7 @@
   --border-strong: rgba(255, 255, 255, 0.22);
   --text: #f3f3f3;
   --text-muted: #a6a6a6;
-  --text-dim: #747474;
+  --text-dim: #8b8b8b;
   --white: #ffffff;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
   --radius: 14px;
@@ -563,7 +563,7 @@ body.is-maximized .titlebar-right {
   gap: 8px;
   padding: 12px 10px 4px 10px;
   font-size: 11px;
-  color: #6f6f6f;
+  color: #8a8a8a;
 }
 .footnote-dot {
   width: 5px;
@@ -928,7 +928,7 @@ body.is-maximized .titlebar-right {
 }
 .message.user .message-meta { justify-content: flex-end; }
 .message-author { font-weight: 700; color: #d4d4d4; }
-.message-time { color: #7c7c7c; }
+.message-time { color: #8f8f8f; }
 
 .message-bubble {
   padding: 12px 15px;
@@ -1837,10 +1837,32 @@ body.is-maximized .titlebar-right {
 
 /* Focus */
 :focus-visible {
-  outline: 2px solid rgba(255,255,255,0.5);
+  outline: 2px solid rgba(255,255,255,0.55);
   outline-offset: 2px;
 }
-input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+/* Fields still need a visible focus ring — border-colour changes alone are
+   too subtle for keyboard users. */
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid rgba(255,255,255,0.45);
+  outline-offset: 1px;
+  border-radius: 10px;
+}
+.chat-item:focus-visible,
+.project-select:focus-visible {
+  outline: 2px solid rgba(255,255,255,0.5);
+  outline-offset: -2px;
+}
+/* Respect the OS "reduce motion" switch for the decorative animation. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .splash-bar-fill { animation: none; width: 100%; opacity: 0.35; }
+  .splash-mark { animation: none; }
+}
 .win-btn:focus-visible, .send-btn:focus-visible, .mode-btn:focus-visible, .pill-action:focus-visible, .provider-chip:focus-visible {
   outline-offset: -2px;
 }

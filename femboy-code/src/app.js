@@ -365,7 +365,6 @@
     railChatBadge: $('railChatBadge'),
     btnSidebarHome: $('btnSidebarHome'),
     btnOpenSettings: $('btnOpenSettings'),
-    btnCycleBg: $('btnCycleBg'),
 
     // main top
     btnToggleSidebar: $('btnToggleSidebar'),
@@ -404,9 +403,7 @@
     welcomeOpenSettings: $('welcomeOpenSettings'),
     welcomeOpenSettingsLink: $('welcomeOpenSettingsLink'),
     settingProvider: $('settingProvider'),
-    providerStrip: $('providerStrip'),
     providerHint: $('providerHint'),
-    providerCurrentLabel: $('providerCurrentLabel'),
     btnSettingsProviderPicker: $('btnSettingsProviderPicker'),
     settingsProviderPickerLabel: $('settingsProviderPickerLabel'),
     settingsProviderMenu: $('settingsProviderMenu'),
@@ -535,10 +532,6 @@
     } else if (dom.statusText) {
       dom.statusText.textContent = text;
     }
-  }
-
-  function updateCharCount() {
-    // reserved (composer meta removed by design)
   }
 
   let _lastTextareaH = 28;
@@ -688,7 +681,6 @@
     }
   }
 
-  const saveStoreDebounced = debounce(saveStore, 250);
   // MARKDOWN RENDERER (lightweight)
   // --------------------------------------------------
   function renderMarkdown(text) {
@@ -1720,8 +1712,6 @@
         dom.settingsProviderList.appendChild(btn);
       }
     }
-    // Backward-safe: if old strip exists, keep it empty.
-    if (dom.providerStrip) dom.providerStrip.innerHTML = '';
     syncSettingsProviderPicker();
   }
 
@@ -1871,11 +1861,6 @@
       });
     }
     if (dom.settingsProviderPickerLabel) dom.settingsProviderPickerLabel.textContent = provider.name || provider.id;
-    if (dom.providerStrip) {
-      dom.providerStrip.querySelectorAll('.provider-chip').forEach(chip => {
-        chip.classList.toggle('active', chip.dataset.providerId === provider.id);
-      });
-    }
 
     // Base URL only for custom. Keep API key visible for providers that need it.
     const isCustom = provider.id === 'custom';
@@ -1919,7 +1904,6 @@
       if (rememberedKey != null && !dom.settingApiKey.value) dom.settingApiKey.value = rememberedKey;
     }
 
-    if (dom.providerCurrentLabel) dom.providerCurrentLabel.textContent = provider.name || provider.id;
 
     syncModelSelectToInput();
     if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
@@ -2057,6 +2041,7 @@
     if (typeof syncSettingsModelPicker === 'function') syncSettingsModelPicker();
 
     dom.settingsModal.classList.add('open');
+    trapFocus(dom.settingsModal.querySelector('.modal'));
 
     if (providerId !== 'custom') {
       loadModelsFromProvider({ silent: true });
@@ -2065,6 +2050,7 @@
 
   function closeSettings({ keepChanges = false, restoreFocus = true } = {}) {
     dom.settingsModal.classList.remove('open');
+    releaseFocusTrap();
     closeSettingsProviderMenu();
     closeSettingsModelMenu();
 
@@ -2567,7 +2553,6 @@
       }
     }
     renderAttachments();
-    updateCharCount();
   }
 
   function shrinkImageDataUrl(dataUrl, maxDim = 1600, quality = 0.85) {
@@ -2604,7 +2589,6 @@
   function removeAttachment(id) {
     state.attachments = state.attachments.filter(a => a.id !== id);
     renderAttachments();
-    updateCharCount();
   }
 
   function renderAttachments() {
@@ -3349,7 +3333,6 @@
     dom.promptInput.value = '';
     state.attachments = [];
     renderAttachments();
-    updateCharCount();
     autoResizeTextarea();
 
     const assistantMsg = {
@@ -3833,11 +3816,13 @@
     dom.projectNotes.value = p ? (p.notes || '') : '';
     dom.btnDeleteProject.style.display = p ? '' : 'none';
     dom.projectModal.classList.add('open');
+    trapFocus(dom.projectModal.querySelector('.modal'));
     setTimeout(() => dom.projectName.focus(), 30);
   }
 
   function closeProjectModal() {
     dom.projectModal.classList.remove('open');
+    releaseFocusTrap();
     dom.projectModal.dataset.editingId = '';
   }
 
@@ -3922,10 +3907,12 @@
     dom.searchPopup.classList.add('open');
     dom.searchPopupInput.value = '';
     renderSearchResults('');
+    trapFocus(dom.searchPopup.querySelector('.search-popup'));
     setTimeout(() => dom.searchPopupInput.focus(), 30);
   }
 
   function closeSearchPopup() {
+    releaseFocusTrap();
     if (!dom.searchPopup) return;
     dom.searchPopup.classList.remove('open');
   }
@@ -4439,6 +4426,38 @@
     }
   }
 
+  // Keeps Tab focus inside an open modal and restores focus on close.
+  const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  let _focusTrapEl = null;
+  let _focusTrapPrev = null;
+  function trapFocus(container) {
+    releaseFocusTrap();
+    if (!container) return;
+    _focusTrapEl = container;
+    _focusTrapPrev = document.activeElement;
+    container.addEventListener('keydown', _focusTrapKeydown);
+    const first = container.querySelector(FOCUSABLE);
+    if (first) setTimeout(() => first.focus({ preventScroll: true }), 20);
+  }
+  function _focusTrapKeydown(e) {
+    if (e.key !== 'Tab' || !_focusTrapEl) return;
+    const items = Array.from(_focusTrapEl.querySelectorAll(FOCUSABLE)).filter(el => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  function releaseFocusTrap() {
+    if (_focusTrapEl) _focusTrapEl.removeEventListener('keydown', _focusTrapKeydown);
+    const prev = _focusTrapPrev;
+    _focusTrapEl = null;
+    _focusTrapPrev = null;
+    if (prev && typeof prev.focus === 'function') {
+      try { prev.focus({ preventScroll: true }); } catch {}
+    }
+  }
+
   function handleComposerKeydown(e) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -4490,8 +4509,7 @@
     if (pill) {
       const prompt = pill.getAttribute('data-prompt') || '';
       dom.promptInput.value = prompt;
-      updateCharCount();
-      autoResizeTextarea();
+        autoResizeTextarea();
       dom.promptInput.focus();
       // Place cursor at end
       dom.promptInput.selectionStart = dom.promptInput.selectionEnd = dom.promptInput.value.length;
@@ -4815,8 +4833,7 @@
     }
     dom.promptInput.addEventListener('keydown', handleComposerKeydown);
     dom.promptInput.addEventListener('input', () => {
-      updateCharCount();
-      autoResizeTextarea();
+        autoResizeTextarea();
     });
 
     // Chat search popup
@@ -4848,7 +4865,6 @@
     }
 
     // Background
-    if (dom.btnCycleBg) dom.btnCycleBg.addEventListener('click', cycleBackground);
 
     // Global click delegation
     document.addEventListener('click', handleGlobalClick);
@@ -4961,7 +4977,6 @@
       renderActiveChat();
     }
 
-    updateCharCount();
     autoResizeTextarea();
     syncGeneratingUI();
 
@@ -4987,14 +5002,17 @@
     console.log('%cFemboy Code%c v1.3.14', 'font-weight:bold;color:#fff;background:#111;padding:4px 8px;border-radius:6px', 'color:#aaa');
   }
 
+  let _splashHidden = false;
   function hideSplash() {
+    if (_splashHidden) return;
+    _splashHidden = true;
     const splash = document.getElementById('splash');
     if (!splash || splash.classList.contains('hidden')) return;
-    const reduceMotion = !!(state.settings && state.settings.reduceMotion);
-    const delay = reduceMotion ? 2200 : 3400;
-    const removeDelay = delay + 900;
-    setTimeout(() => splash.classList.add('hidden'), delay);
-    setTimeout(() => { try { splash.remove(); } catch {} }, removeDelay);
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    // Short, fixed fade: enough to avoid a flash, nowhere near the old 3.4s.
+    const removeDelay = reduceMotion ? 0 : 340;
+    setTimeout(() => splash.classList.add('hidden'), 40);
+    setTimeout(() => { try { splash.remove(); } catch {} }, 40 + removeDelay + 300);
   }
 
   if (document.readyState === 'loading') {
