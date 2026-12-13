@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. femboy-code-v1.0.0)"
+        description: "Release tag override (leave empty to derive from package.json)"
         required: false
-        default: "femboy-code-v1.3.14"
+        default: ""
   push:
     branches:
       - main
@@ -49,6 +49,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Read app version
+        id: appver
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Write-Host "version=$v"
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Show build log tail on failure
         if: failure()
@@ -105,26 +113,31 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || 'femboy-code-v1.3.14' }}
-          name: Femboy Code v1.3.14 (Windows)
+          tag_name: ${{ github.event.inputs.release_tag || format('femboy-code-v{0}', steps.appver.outputs.version) }}
+          name: Femboy Code v${{ steps.appver.outputs.version }} (Windows)
           draft: false
           prerelease: false
           generate_release_notes: false
           make_latest: true
           body: |
-            ## Femboy Code v1.3.14
+            ## Femboy Code v${{ steps.appver.outputs.version }}
 
             Готовая Windows-сборка приложения **Femboy Code** (минималистичный чёрно-белый boykisser-стиль).
 
             ### Что нового
-            - Боковые boykisser-стикеры стали крупнее и заполняют боковые панели до чата (без разделителей/обрезки)
-            - Боковая панель сворачивается в узкую икон-полосу с логотипом (не скрывается полностью)
-            - Переключатель Билд/План перенесён в шапку справа, рядом с кнопками окна
-            - Выбор модели/провайдера — компактные выпадающие списки поверх интерфейса (без расширения окна настроек)
-            - В настройках API Base URL и API Key показываются только для Custom
-            - Reasoning: плейсхолдер/ASCII-статус только до первого ответа сервера, затем плавное появление в реальном времени
-            - Diff стал компактнее (без пустых промежутков) и с цветами: светло-зелёный / алый
-            - Иконки прикрепления и отправки одинакового размера, дополнительные плавные анимации
+            - Исправлена отмена генерации: кнопка «Стоп», Enter и Esc реально обрывают запрос к провайдеру
+            - Запросы получили таймауты (120 с простоя / 10 мин максимум) — зависший провайдер больше не вешает окно
+            - Исправлен Gemini в режиме Build (ошибка 404 из-за неверного URL)
+            - Свёрнутый сайдбар переработан: одинаковые кнопки 44x44, один разделитель, читаемый логотип, счётчик чатов
+            - В настройках появился крестик, кнопка «Проверить подключение»; «Отмена» действительно откатывает изменения
+            - Модель можно вписать вручную для любого провайдера
+            - Удаление чата теперь можно отменить кнопкой «Вернуть»
+            - Вложения: лимиты (10 файлов / 25 МБ), чипы вместо простыни текста, вложения больше не переносятся в другой чат
+            - У ответа появилась кнопка «Копировать»
+            - Исправлена потеря выбранного варианта в уточняющих вопросах агента
+            - История больше не теряется из-за переполнения хранилища картинками
+            - Доступность: фокус в модалках, озвучивание статусов, поддержка системного «уменьшить движение»
+            - Запоминается размер и положение окна
 
             ### Файлы
             - `Femboy-Code-Setup-1.3.14-Windows.exe` — установщик
